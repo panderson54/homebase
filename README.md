@@ -40,6 +40,10 @@ architecture/build plan this was scaffolded from.
 - Paint colors: what was painted where, with manufacturer/color
   name/code, a hex value rendered as an actual color swatch, a product
   link, and photos — independent of appliances/vendors
+- Google Calendar sync (`/calendar`): connect a Google account and push
+  every upcoming maintenance task, consumable replacement, and
+  professional-service due date to a calendar as all-day events — updated
+  when due dates shift and cleared when items are completed or removed
 - Simple multi-user login (Flask-Login) — accounts are created by hand via
   a CLI command, no self-serve signup
 
@@ -104,6 +108,27 @@ days; rotating `SECRET_KEY` signs everyone out.
 If nginx serves `/static` directly, it bypasses this check — let Flask serve
 it (the Docker setup does) or protect that location in nginx too.
 
+## Google Calendar sync (optional)
+
+Visit **/calendar** and click **Connect Google Calendar** to mirror the
+household's due dates as all-day events. It reuses the same Google OAuth client
+as sign-in, so no new credentials are needed — but Google must also allow the
+calendar callback and the wider scope:
+
+1. In the OAuth client, add a second authorized redirect URI:
+   `https://<your-domain>/calendar/callback` (and
+   `http://localhost:5100/calendar/callback` for local dev). The app derives
+   this from `GOOGLE_REDIRECT_URI`'s scheme + host, so there is no extra env var.
+2. The connect flow requests the `calendar.events` scope with offline access, so
+   Google returns a refresh token (stored per-household in `app_settings`). On
+   the consent screen's **Data access**, make sure that scope is permitted.
+3. Pick the target calendar on the `/calendar` page (`primary` by default, or
+   paste a specific calendar's ID), then **Sync now** — also available from the
+   dashboard. Re-syncs update the same events rather than duplicating them;
+   disconnecting removes the events Homebase created.
+
+Sync is manual (a button) in this version — there is no background scheduler yet.
+
 ### Running tests
 
 ```bash
@@ -117,6 +142,9 @@ app/
   __init__.py                 # Flask application factory
   models.py                   # SQLAlchemy models
   maintenance_calc.py         # Pure due-date math (no Flask/DB imports)
+  due_items_service.py        # Enumerates a household's due items (dashboard + calendar sync)
+  calendar_service.py         # Google Calendar sync: credentials + event create/update/prune
+  app_settings_service.py     # Household key/value settings (owns the AppSetting table)
   category_templates_data.py  # Seed data per appliance category
   template_service.py         # Applies a category template to a new appliance
   document_service.py         # Document storage + entity linking (appliance/home/vendor)

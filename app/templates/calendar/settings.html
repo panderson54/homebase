@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block title %}Calendar — Homebase{% endblock %}
+
+{% block content %}
+<h1 class="h3 mb-4">Google Calendar</h1>
+
+<p class="text-body-secondary" style="max-width: 46rem;">
+  Sync every upcoming maintenance task, consumable replacement, and professional-service
+  due date to a Google Calendar as all-day events. Events update automatically when you
+  mark work done and the next due date shifts; completed or removed items are cleared.
+</p>
+
+{% if connection %}
+  <div class="card mb-4">
+    <div class="card-body">
+      <h2 class="h5 card-title">Connected</h2>
+      <p class="mb-1">
+        Account: <strong>{{ connection.email or 'unknown' }}</strong>
+        {% if connection.connected_at %}<span class="text-body-secondary">· since {{ connection.connected_at }}</span>{% endif %}
+      </p>
+      <p class="mb-3">Target calendar: <code>{{ connection.calendar_id }}</code></p>
+
+      <form method="post" action="{{ url_for('main.calendar_update_settings') }}" class="row g-2 align-items-end mb-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-sm-8">
+          <label class="form-label" for="calendar_id">Calendar ID</label>
+          <input class="form-control" id="calendar_id" name="calendar_id"
+                 value="{{ connection.calendar_id }}"
+                 placeholder="primary">
+          <div class="form-text">
+            Use <code>primary</code> for your main calendar, or paste another calendar's ID
+            (Google Calendar → calendar settings → “Integrate calendar” → Calendar ID).
+          </div>
+        </div>
+        <div class="col-sm-4">
+          <button type="submit" class="btn btn-outline-secondary">Save</button>
+        </div>
+      </form>
+
+      <div class="d-flex gap-2">
+        <form method="post" action="{{ url_for('main.calendar_sync') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-primary">Sync now</button>
+        </form>
+        <form method="post" action="{{ url_for('main.calendar_disconnect') }}"
+              onsubmit="return confirm('Disconnect Google Calendar and remove the events Homebase created?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-outline-danger">Disconnect</button>
+        </form>
+      </div>
+    </div>
+  </div>
+{% else %}
+  <div class="card mb-4">
+    <div class="card-body">
+      <h2 class="h5 card-title">Not connected</h2>
+      <p class="card-text text-body-secondary">
+        Connect a Google account to start syncing due dates. You'll be asked to grant
+        access to manage calendar events.
+      </p>
+      <a class="btn btn-primary" href="{{ url_for('main.calendar_connect') }}">Connect Google Calendar</a>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

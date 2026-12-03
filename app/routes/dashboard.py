@@ -1,72 +1,29 @@
 from flask import render_template, url_for
 from flask_login import current_user, login_required
 
-from app import project_service, vendor_quote_service
+from app import calendar_service, due_items_service, project_service, vendor_quote_service
 from app.maintenance_calc import due_bucket
-from app.models import Appliance, ApplianceStatus, Zone
 from app.routes import main_bp
 
 DEFAULT_LEAD_DAYS = 14
 
 
-def _item(target_name, target_url, kind, label, next_due_at):
+def _dashboard_item(due_item):
     return {
-        'target_name': target_name,
-        'target_url': target_url,
-        'kind': kind,
-        'label': label,
-        'next_due_at': next_due_at,
-        'bucket': due_bucket(next_due_at, lead_days=DEFAULT_LEAD_DAYS),
+        'target_name': due_item.target_name,
+        'target_url': url_for(due_item.target_endpoint, **due_item.target_kwargs),
+        'kind': due_item.kind,
+        'label': due_item.label,
+        'next_due_at': due_item.next_due_at,
+        'bucket': due_bucket(due_item.next_due_at, lead_days=DEFAULT_LEAD_DAYS),
     }
-
-
-def _appliance_items(appliance):
-    url = url_for('main.appliance_detail', appliance_id=appliance.id)
-    items = []
-    for task in appliance.maintenance_tasks:
-        if not task.active:
-            continue
-        items.append(_item(appliance.name, url, 'maintenance', task.title, task.next_due_at))
-    for consumable in appliance.consumables:
-        items.append(_item(appliance.name, url, 'consumable', consumable.name, consumable.next_due_at))
-    pro_service_due = appliance.pro_service_next_due
-    if pro_service_due is not None:
-        items.append(_item(appliance.name, url, 'pro_service', 'Professional service', pro_service_due))
-    return items
-
-
-def _zone_items(zone):
-    url = url_for('main.zone_detail', zone_id=zone.id)
-    items = []
-    for task in zone.maintenance_tasks:
-        if not task.active:
-            continue
-        items.append(_item(zone.name, url, 'maintenance', task.title, task.next_due_at))
-    pro_service_due = zone.pro_service_next_due
-    if pro_service_due is not None:
-        items.append(_item(zone.name, url, 'pro_service', 'Professional service', pro_service_due))
-    return items
-
-
-def _build_dashboard_items(household_id):
-    appliances = Appliance.query.filter_by(
-        household_id=household_id, status=ApplianceStatus.active
-    ).all()
-    zones = Zone.query.filter_by(household_id=household_id).all()
-
-    items = []
-    for appliance in appliances:
-        items.extend(_appliance_items(appliance))
-    for zone in zones:
-        items.extend(_zone_items(zone))
-    return items
 
 
 @main_bp.route('/')
 @main_bp.route('/dashboard')
 @login_required
 def dashboard():
-    items = _build_dashboard_items(current_user.household_id)
+    items = [_dashboard_item(i) for i in due_items_service.household_due_items(current_user.household_id)]
     buckets = {
         'overdue': [i for i in items if i['bucket'] == 'overdue'],
         'due_soon': [i for i in items if i['bucket'] == 'due_soon'],
@@ -80,4 +37,5 @@ def dashboard():
         open_quote_groups=vendor_quote_service.open_quotes_by_job(current_user.household_id),
         active_projects=project_service.active_projects(current_user.household_id),
         current_stage=project_service.current_stage, next_stage=project_service.next_stage,
+        calendar_connected=calendar_service.is_connected(current_user.household_id),
     )

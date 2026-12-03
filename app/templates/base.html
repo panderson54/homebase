@@ -53,6 +53,10 @@
             <a class="nav-link {% if request.endpoint and request.endpoint.startswith('main.context_export') %}active{% endif %}"
                href="{{ url_for('main.context_export') }}">Export</a>
           </li>
+          <li class="nav-item">
+            <a class="nav-link {% if request.endpoint and request.endpoint.startswith('main.calendar') %}active{% endif %}"
+               href="{{ url_for('main.calendar_settings') }}">Calendar</a>
+          </li>
         </ul>
         <ul class="navbar-nav align-items-lg-center">
           <li class="nav-item me-2">

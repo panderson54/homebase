@@ -577,3 +577,23 @@ class AppSetting(db.Model):
     __table_args__ = (
         db.UniqueConstraint('household_id', 'key', name='uq_app_setting_household_key'),
     )
+
+
+class CalendarEventLink(db.Model):
+    """Maps one synced due item (see due_items_service.DueItem.item_key) to the
+    Google Calendar event that mirrors it, so re-syncing updates that event
+    instead of creating a duplicate. `synced_due_at`/`synced_summary` are the
+    last values pushed, so sync can skip events that haven't changed."""
+    __tablename__ = 'calendar_event_links'
+
+    id = db.Column(db.Integer, primary_key=True)
+    household_id = db.Column(db.Integer, db.ForeignKey('households.id'), nullable=False)
+    item_key = db.Column(db.String(120), nullable=False)
+    google_event_id = db.Column(db.String(1024), nullable=False)
+    synced_due_at = db.Column(db.Date)
+    synced_summary = db.Column(db.String(300))
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint('household_id', 'item_key', name='uq_calendar_event_link_household_item'),
+    )

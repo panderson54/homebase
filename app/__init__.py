@@ -138,10 +138,21 @@ def _configure_auth(app, is_production):
 
     # Per app rather than a module-level OAuth(): Authlib caches each client with
     # the config of the first app that created it.
-    app.extensions['google_oauth'] = OAuth(app).register(
+    oauth = OAuth(app)
+    app.extensions['google_oauth'] = oauth.register(
         'google',
         server_metadata_url=GOOGLE_DISCOVERY_URL,
         client_kwargs={'scope': 'openid email profile', 'code_challenge_method': 'S256'},
+    )
+    # A second client for the optional Google Calendar sync: same OAuth app, but
+    # a wider scope requested only when the user explicitly connects a calendar
+    # (sign-in stays minimal). Offline access + consent prompt are passed at
+    # authorize time so Google returns a refresh token.
+    from app.calendar_service import CALENDAR_SCOPE
+    app.extensions['google_calendar_oauth'] = oauth.register(
+        'google_calendar',
+        server_metadata_url=GOOGLE_DISCOVERY_URL,
+        client_kwargs={'scope': f'openid email {CALENDAR_SCOPE}', 'code_challenge_method': 'S256'},
     )
 
 

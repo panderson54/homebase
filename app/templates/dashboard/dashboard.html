@@ -2,7 +2,15 @@
 {% block title %}Dashboard — Homebase{% endblock %}
 
 {% block content %}
-<h1 class="h3 mb-4">Dashboard</h1>
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-4">
+  <h1 class="h3 mb-0">Dashboard</h1>
+  {% if calendar_connected %}
+  <form method="post" action="{{ url_for('main.calendar_sync') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-sm btn-outline-primary">Sync to Google Calendar</button>
+  </form>
+  {% endif %}
+</div>
 
 <div class="row g-3 mb-4">
   <div class="col-sm-4">
