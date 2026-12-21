@@ -237,7 +237,7 @@ new one as an option.
 **Discover what to link**
 - existing: `list_appliances`, `list_zones`, `list_vendors`
 - new: `list_rooms`, `list_paint_colors`, `list_quotes(vendor_id=None,
-  unattached_only=False)`
+  without_plan=False)`
 - new: `get_appliance(appliance_id)`: make, model, dimensions, electrical
   specs, capacity and install date. This is what "reference the existing
   range" needs.
@@ -253,9 +253,10 @@ new one as an option.
   priority='medium', target_date=None, budget=None, parent_id=None,
   room_ids=[], zone_ids=[], appliance_ids=[], paint_color_ids=[],
   vendor_ids=[])`
-- `update_plan(plan_id, ..., body_append=None)`: `body_append` adds a
-  section without the agent re-sending (and risking clobbering) the whole
-  body
+- `update_plan(plan_id, ..., body_append=None, clear=None)`: `body_append`
+  adds a section without the agent re-sending (and risking clobbering) the
+  whole body. Omitted arguments mean "unchanged", so fields to empty are named
+  in `clear` (the same pattern on `update_requirement` and `update_option`)
 - `link_to_plan(plan_id, entity_type, entity_id)` /
   `unlink_from_plan(...)`; entity_type is one of room, zone, appliance,
   paint_color, vendor, quote
@@ -263,8 +264,8 @@ new one as an option.
 **Requirements, options, decisions**
 - `add_requirement`, `update_requirement`, `delete_requirement`
 - `add_option`, `update_option`, `choose_option`, `delete_option`
-- `add_decision(plan_id, summary, rationale=None, option_id=None,
-  decided_by, decided_on=None)`
+- `add_decision(plan_id, summary, decided_by, rationale=None,
+  option_id=None, decided_on=None)`, `delete_decision`
 
 **Attachments**
 - `add_plan_link(plan_id | option_id, url, caption=None,
@@ -274,9 +275,11 @@ new one as an option.
   caption=None, doc_type='concept')`: PNG/JPG/WebP/PDF; decoded size capped
   at 10 MB (under the app's 16 MB request limit); re-encoded via
   `save_bytes_and_link`
-- `get_plan_image(document_id)`: returns the image as MCP image content, so
-  an agent can *see* earlier concept images and screenshots. Agents can't
-  fetch them over HTTP because the site is behind Google sign-in.
+- `get_attachment_image(document_id)`: returns the image, scaled to fit
+  1568 px, as MCP image content, so an agent can *see* earlier concept images
+  and screenshots (any of the household's uploaded images, e.g. an appliance's
+  rating-plate photo). Agents can't fetch them over HTTP because the site is
+  behind Google sign-in.
 - `update_attachment_caption(document_id, caption)`,
   `remove_plan_attachment(document_id, plan_id | option_id)`
 

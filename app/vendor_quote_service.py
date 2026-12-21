@@ -130,6 +130,16 @@ def _household_quotes(household_id):
     return VendorQuote.query.join(Vendor).filter(Vendor.household_id == household_id)
 
 
+def household_quotes(household_id, vendor_id=None, without_plan=False):
+    """Newest first. without_plan: only quotes not yet attached to a plan."""
+    query = _household_quotes(household_id)
+    if vendor_id:
+        query = query.filter(VendorQuote.vendor_id == vendor_id)
+    if without_plan:
+        query = query.filter(VendorQuote.plan_id.is_(None))
+    return query.order_by(VendorQuote.created_at.desc(), VendorQuote.id.desc()).all()
+
+
 def unlinked_quotes(household_id):
     return _household_quotes(household_id).filter(
         VendorQuote.appliance_id.is_(None), VendorQuote.zone_id.is_(None),

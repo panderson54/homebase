@@ -27,7 +27,7 @@ def summary_dict(plan):
     }
 
 
-def _document_dict(document):
+def document_dict(document):
     return {
         'id': document.id,
         'doc_type': document.doc_type.value,
@@ -35,6 +35,36 @@ def _document_dict(document):
         'url': document.external_url,
         'filename': document.original_filename,
         'content_type': document.content_type,
+    }
+
+
+def requirement_dict(r):
+    return {
+        'id': r.id, 'plan_id': r.plan_id, 'text': r.text, 'category': r.category.value,
+        'importance': r.importance.value, 'notes': r.notes,
+    }
+
+
+def option_dict(o):
+    return {
+        'id': o.id, 'plan_id': o.plan_id, 'name': o.name, 'status': o.status.value,
+        'description': o.description, 'price': _money(o.price), 'product_url': o.product_url, 'notes': o.notes,
+        'attachments': [document_dict(d) for d in document_service.get_documents_for('plan_option', o.id)],
+    }
+
+
+def decision_dict(d):
+    return {
+        'id': d.id, 'plan_id': d.plan_id, 'decided_on': _iso(d.decided_on), 'summary': d.summary,
+        'rationale': d.rationale, 'decided_by': d.decided_by, 'option_id': d.option_id,
+    }
+
+
+def quote_dict(q):
+    return {
+        'id': q.id, 'vendor': q.vendor.name, 'quote_number': q.quote_number, 'description': q.description,
+        'amount': _money(q.amount), 'status': q.status.value, 'project_stage': _quote_stage(q),
+        'plan_id': q.plan_id,
     }
 
 
@@ -69,39 +99,11 @@ def to_dict(plan):
             for c in plan.paint_colors
         ],
         'vendors': [{'id': v.id, 'name': v.name, 'vendor_type': v.vendor_type_label} for v in plan.vendors],
-        'quotes': [
-            {
-                'id': q.id, 'vendor': q.vendor.name, 'quote_number': q.quote_number,
-                'description': q.description, 'amount': _money(q.amount), 'status': q.status.value,
-                'project_stage': _quote_stage(q),
-            }
-            for q in plan.quotes
-        ],
-        'requirements': [
-            {
-                'id': r.id, 'text': r.text, 'category': r.category.value,
-                'importance': r.importance.value, 'notes': r.notes,
-            }
-            for r in plan.requirements
-        ],
-        'options': [
-            {
-                'id': o.id, 'name': o.name, 'status': o.status.value, 'description': o.description,
-                'price': _money(o.price), 'product_url': o.product_url, 'notes': o.notes,
-                'attachments': [
-                    _document_dict(d) for d in document_service.get_documents_for('plan_option', o.id)
-                ],
-            }
-            for o in plan.options
-        ],
-        'decisions': [
-            {
-                'id': d.id, 'decided_on': _iso(d.decided_on), 'summary': d.summary,
-                'rationale': d.rationale, 'decided_by': d.decided_by, 'option_id': d.option_id,
-            }
-            for d in plan.decisions
-        ],
-        'attachments': [_document_dict(d) for d in document_service.get_documents_for('plan', plan.id)],
+        'quotes': [quote_dict(q) for q in plan.quotes],
+        'requirements': [requirement_dict(r) for r in plan.requirements],
+        'options': [option_dict(o) for o in plan.options],
+        'decisions': [decision_dict(d) for d in plan.decisions],
+        'attachments': [document_dict(d) for d in document_service.get_documents_for('plan', plan.id)],
     }
 
 

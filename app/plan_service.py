@@ -10,9 +10,9 @@ from urllib.parse import urlparse
 
 from app import db, document_service
 from app.models import (
-    Appliance, OptionStatus, PaintColor, Plan, PlanDecision, PlanOption, PlanPriority,
-    PlanRequirement, PlanStatus, QuoteStatus, RequirementCategory, RequirementImportance,
-    Room, Vendor, VendorQuote, Zone,
+    Appliance, DocumentType, OptionStatus, PaintColor, Plan, PlanDecision, PlanOption, PlanPriority,
+    PlanRequirement, PlanStatus, QuoteStatus, RequirementCategory, RequirementImportance, Room, Vendor,
+    VendorQuote, Zone,
 )
 
 MAX_MONEY = Decimal('99999999.99')  # Numeric(10, 2)
@@ -39,7 +39,6 @@ PRIORITY_RANK = {PlanPriority.urgent: 0, PlanPriority.high: 1, PlanPriority.medi
 
 class PlanError(ValueError):
     pass
-
 
 
 def _text(field, max_length=None, required=False):
@@ -157,7 +156,6 @@ DECISION_FIELDS = {
 }
 
 
-
 def list_plans(household_id, status=None, priority=None, room_id=None, appliance_id=None, zone_id=None,
                parent_id=None):
     """Plans matching every given filter, most urgent first, then soonest target date."""
@@ -242,7 +240,6 @@ def _valid_parent(plan, parent_id):
     return parent
 
 
-
 def _resolve(household_id, entity_type, entity_id):
     if entity_type == 'quote':
         target = VendorQuote.query.join(Vendor).filter(
@@ -314,7 +311,6 @@ def sync_status_from_quote(quote):
         plan.status = target
 
 
-
 def _next_sort_order(items):
     return max((item.sort_order for item in items), default=-1) + 1
 
@@ -339,7 +335,6 @@ def update_requirement(requirement, **fields):
 def delete_requirement(requirement):
     db.session.delete(requirement)
     db.session.commit()
-
 
 
 _option_status = _choice(OptionStatus, 'Option status')
@@ -387,7 +382,6 @@ def delete_option(option):
     db.session.commit()
 
 
-
 def add_decision(plan, summary, decided_by, option_id=None, **fields):
     """Raises PlanError for bad input or an option from another plan."""
     option = None
@@ -407,3 +401,67 @@ def add_decision(plan, summary, decided_by, option_id=None, **fields):
 def delete_decision(decision):
     db.session.delete(decision)
     db.session.commit()
+
+
+def find_plan(household_id, plan_id):
+    return Plan.query.filter_by(id=plan_id, household_id=household_id).first()
+
+
+def _find_child(model, household_id, child_id):
+    return model.query.join(Plan).filter(model.id == child_id, Plan.household_id == household_id).first()
+
+
+def find_requirement(household_id, requirement_id):
+    return _find_child(PlanRequirement, household_id, requirement_id)
+
+
+def find_option(household_id, option_id):
+    return _find_child(PlanOption, household_id, option_id)
+
+
+def find_decision(household_id, decision_id):
+    return _find_child(PlanDecision, household_id, decision_id)
+
+
+def _attachment_owner(target):
+    """(entity_type, entity_id, household_id) for a Plan or PlanOption."""
+    if isinstance(target, PlanOption):
+        return 'plan_option', target.id, target.plan.household_id
+    return 'plan', target.id, target.household_id
+
+
+_doc_type = _choice(DocumentType, 'Document type')
+_attachment_url = _url('Link')
+
+
+def add_attachment_link(target, url, caption=None, doc_type=DocumentType.other):
+    """Attach a web link to a plan or option. Raises PlanError (or ValueError for the caption)."""
+    url = _attachment_url(url)
+    if url is None:
+        raise PlanError('Link is required.')
+    entity_type, entity_id, household_id = _attachment_owner(target)
+    return document_service.save_and_link(
+        household_id, entity_type, entity_id, _doc_type(doc_type).value, external_url=url, caption=caption,
+    )
+
+
+def add_attachment_file(target, filename, data, caption=None, doc_type=DocumentType.concept):
+    """Attach an image or PDF (raw bytes) to a plan or option. Raises ValueError for a bad file."""
+    doc_type = _doc_type(doc_type)
+    entity_type, entity_id, household_id = _attachment_owner(target)
+    return document_service.save_bytes_and_link(
+        household_id, entity_type, entity_id, doc_type.value, filename, data, caption=caption,
+    )
+
+
+def attachments_of(target):
+    entity_type, entity_id, _ = _attachment_owner(target)
+    return document_service.get_documents_for(entity_type, entity_id)
+
+
+def remove_attachment(target, document_id):
+    """Raises PlanError if the document isn't attached to this plan or option."""
+    if not any(document.id == document_id for document in attachments_of(target)):
+        raise PlanError(f'Document {document_id} is not attached here.')
+    entity_type, entity_id, _ = _attachment_owner(target)
+    document_service.unlink_and_maybe_delete(document_id, entity_type, entity_id)

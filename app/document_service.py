@@ -267,3 +267,22 @@ def unlink_and_maybe_delete(document_id, entity_type, entity_id):
             db.session.delete(document)
 
     db.session.commit()
+
+
+def find_household_document(household_id, document_id):
+    return Document.query.filter_by(id=document_id, household_id=household_id).first()
+
+
+def image_preview(document, max_side=1568):
+    """(bytes, format) of an uploaded image, shrunk to fit max_side, for showing to an AI
+    agent (larger images only cost it context). Raises ValueError for a link or a non-image."""
+    if not document.file_path:
+        raise ValueError(f'Document {document.id} is a link, not an uploaded file: {document.external_url}')
+    if not (document.content_type or '').startswith('image/'):
+        raise ValueError(f'Document {document.id} is not an image ({document.content_type}).')
+    with Image.open(os.path.join(current_app.config['UPLOAD_DIR'], document.file_path)) as image:
+        image_format = image.format or 'PNG'
+        image.thumbnail((max_side, max_side))
+        buf = io.BytesIO()
+        image.save(buf, format=image_format)
+    return buf.getvalue(), image_format.lower()
