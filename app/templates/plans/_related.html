@@ -1,0 +1,20 @@
+{# The plans that involve one appliance, zone or room. Expects `related_plans` and `new_plan_args` (query args preselecting the item). #}
+{% from 'plans/_macros.html' import status_badge, priority_badge %}
+<section class="mb-5" id="plans">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h2 class="h5 mb-0">Plans</h2>
+    <a href="{{ url_for('main.plan_new', **new_plan_args) }}" class="btn btn-sm btn-outline-primary">+ New plan</a>
+  </div>
+  {% if related_plans %}
+    <div class="list-group">
+      {% for plan in related_plans %}
+        <a href="{{ url_for('main.plan_detail', plan_id=plan.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2">
+          <span>{{ plan.title }}{% if plan.summary %} <span class="small text-muted">— {{ plan.summary }}</span>{% endif %}</span>
+          <span class="text-nowrap">{{ status_badge(plan) }} {{ priority_badge(plan) }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="text-muted mb-0">No plans involve this yet: replacements, upgrades and ideas go here.</p>
+  {% endif %}
+</section>

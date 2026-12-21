@@ -16,6 +16,10 @@
 </div>
 {% if zone.notes %}<p style="white-space: pre-wrap;">{{ zone.notes }}</p>{% endif %}
 
+{% with related_plans=zone.plans, new_plan_args={'zone_id': zone.id} %}
+  {% include 'plans/_related.html' %}
+{% endwith %}
+
 <!-- Homeowner maintenance -->
 <section class="mb-5">
   <h2 class="h5">Homeowner maintenance</h2>

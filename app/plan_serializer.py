@@ -63,12 +63,12 @@ def decision_dict(d):
 def quote_dict(q):
     return {
         'id': q.id, 'vendor': q.vendor.name, 'quote_number': q.quote_number, 'description': q.description,
-        'amount': _money(q.amount), 'status': q.status.value, 'project_stage': _quote_stage(q),
+        'amount': _money(q.amount), 'status': q.status.value, 'project_stage': quote_stage(q),
         'plan_id': q.plan_id,
     }
 
 
-def _quote_stage(quote):
+def quote_stage(quote):
     return project_service.current_stage(quote)[1] if quote.status == QuoteStatus.accepted else None
 
 
@@ -171,7 +171,7 @@ def to_markdown(plan, heading_level=1):
         lines += ['', f'{h}# Quotes', '']
         for quote in plan.quotes:
             amount = f'${quote.amount:,.2f}' if quote.amount is not None else 'no amount'
-            stage = _quote_stage(quote)
+            stage = quote_stage(quote)
             lines.append(
                 f'- {quote.vendor.name}: {quote.description or quote.quote_number or "quote"} — {amount}, '
                 f'{quote.status.value}' + (f' (project: {stage})' if stage else '')

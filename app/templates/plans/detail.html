@@ -199,25 +199,51 @@
   </details>
 </section>
 
-{% if plan.quotes %}
 <section class="mb-4" id="quotes">
   <h2 class="h5">Quotes</h2>
-  <ul class="list-group">
-    {% for quote in plan.quotes %}
-      <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-        <div>
-          <a href="{{ url_for('main.vendor_detail', vendor_id=quote.vendor_id) }}" class="fw-medium">{{ quote.vendor.name }}</a>
-          <span class="text-muted">{{ quote.description or quote.quote_number or '' }}</span>
-        </div>
-        <div class="text-nowrap small">
-          {% if quote.amount is not none %}<strong>{{ quote.amount | currency }}</strong>{% endif %}
-          <span class="badge text-bg-light border text-capitalize">{{ quote.status.value }}</span>
-        </div>
-      </li>
-    {% endfor %}
-  </ul>
+  {% if plan.quotes %}
+    <ul class="list-group mb-2">
+      {% for quote in plan.quotes %}
+        <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div>
+            <a href="{{ url_for('main.vendor_detail', vendor_id=quote.vendor_id) }}" class="fw-medium">{{ quote.vendor.name }}</a>
+            <span class="text-muted">{{ quote.description or quote.quote_number or '' }}</span>
+          </div>
+          <div class="d-flex align-items-center gap-2 small text-nowrap">
+            {% if quote.amount is not none %}<strong>{{ quote.amount | currency }}</strong>{% endif %}
+            <span class="badge text-bg-light border text-capitalize">{{ quote.status.value }}</span>
+            {% if quote_stages[quote.id] %}<span class="badge text-bg-success">Project: {{ quote_stages[quote.id] }}</span>{% endif %}
+            <a href="{{ url_for('main.vendor_quote_edit', vendor_id=quote.vendor_id, quote_id=quote.id) }}" class="btn btn-link btn-sm p-0">Open</a>
+            <form method="post" action="{{ url_for('main.plan_quote_detach', plan_id=plan.id, quote_id=quote.id) }}"
+                  data-confirm="Detach this quote from the plan? The quote itself is kept.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-link btn-sm text-danger p-0">Detach</button>
+            </form>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted mb-2">No quotes yet. Accepting a quote on this plan moves it to Ready.</p>
+  {% endif %}
+  {% if attachable_quotes %}
+    <form method="post" action="{{ url_for('main.plan_quote_attach', plan_id=plan.id) }}" class="row g-2 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-md-6">
+        <label class="form-label small mb-1" for="quote_id">Attach a quote</label>
+        <select class="form-select form-select-sm" id="quote_id" name="quote_id" required>
+          <option value="">Choose…</option>
+          {% for quote in attachable_quotes %}
+            <option value="{{ quote.id }}">{{ quote.vendor.name }}: {{ quote.description or quote.quote_number or 'quote' }}{% if quote.amount is not none %} ({{ quote.amount | currency }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-auto"><button type="submit" class="btn btn-sm btn-outline-primary">Attach</button></div>
+    </form>
+  {% else %}
+    <p class="small text-muted mb-0">Add quotes on a <a href="{{ url_for('main.vendor_list') }}">vendor's page</a>, then attach them here.</p>
+  {% endif %}
 </section>
-{% endif %}
 
 <section class="mb-4" id="decisions">
   <h2 class="h5">Decisions</h2>

@@ -34,6 +34,14 @@ def _clean(quote_number, description, amount, valid_until, status, quoted_on, is
     }
 
 
+_UNCHANGED = object()
+
+
+def _validate_plan(vendor, plan):
+    if plan is not None and plan is not _UNCHANGED and plan.household_id != vendor.household_id:
+        raise QuoteValidationError('That plan is not in this household.')
+
+
 def _validate_job(vendor, appliance, zone):
     if appliance is not None and zone is not None:
         raise QuoteValidationError('Link the quote to an appliance or a zone, not both.')
@@ -58,11 +66,12 @@ def _on_accepted(quote):
 
 
 def create(vendor, quote_number=None, description=None, amount=None, valid_until=None, status=None,
-           appliance=None, zone=None, quoted_on=None, is_independent_estimate=False):
+           appliance=None, zone=None, quoted_on=None, is_independent_estimate=False, plan=None):
     """Raises QuoteValidationError if the fields don't describe a usable quote."""
     fields = _clean(quote_number, description, amount, valid_until, status, quoted_on, is_independent_estimate)
     _validate_job(vendor, appliance, zone)
-    quote = VendorQuote(vendor=vendor, appliance=appliance, zone=zone, **fields)
+    _validate_plan(vendor, plan)
+    quote = VendorQuote(vendor=vendor, appliance=appliance, zone=zone, plan=plan, **fields)
     db.session.add(quote)
     db.session.flush()
     if quote.status == QuoteStatus.accepted:
@@ -72,12 +81,17 @@ def create(vendor, quote_number=None, description=None, amount=None, valid_until
 
 
 def update(quote, quote_number=None, description=None, amount=None, valid_until=None, status=None,
-           appliance=None, zone=None, quoted_on=None, is_independent_estimate=False):
-    """Raises QuoteValidationError if the fields don't describe a usable quote."""
+           appliance=None, zone=None, quoted_on=None, is_independent_estimate=False, plan=_UNCHANGED):
+    """plan moves the quote to that plan (None detaches it); omitted, it stays put.
+    Raises QuoteValidationError if the fields don't describe a usable quote."""
     fields = _clean(quote_number, description, amount, valid_until, status, quoted_on, is_independent_estimate)
     _validate_job(quote.vendor, appliance, zone)
+    _validate_plan(quote.vendor, plan)
     for name, value in {**fields, 'appliance': appliance, 'zone': zone}.items():
         setattr(quote, name, value)
+    # Before _on_accepted, so accepting while moving the quote advances the new plan, not the old one.
+    if plan is not _UNCHANGED:
+        quote.plan = plan
     if quote.status == QuoteStatus.accepted:
         _on_accepted(quote)
     db.session.commit()

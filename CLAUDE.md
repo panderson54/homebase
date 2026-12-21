@@ -19,7 +19,8 @@ app/
   vendor_service.py        # Resolves a vendor pick/quick-add for a service-record submission
   vendor_types_data.py     # Suggested vendor types for the select-with-"other" picker
   vendor_quote_service.py  # Vendor quote CRUD + linking a quote to its job (the Appliance/
-                           #   Zone pro service it prices); accepting one declines that job's others
+                           #   Zone pro service it prices); accepting one declines that job's others;
+                           #   also sets the quote's plan, so plan status sync sees the right plan
   project_service.py       # Accepted-quote lifecycle (Accepted → Deposit paid → Scheduled → In progress → Done)
   plan_data.py             # Plan (proposed project) status/priority/requirement/option labels
   plan_service.py          # Plans: CRUD, links (rooms/zones/appliances/paint/vendors/quotes),
@@ -47,7 +48,7 @@ app/
     auth.py, dashboard.py, appliances.py, documents.py,
     maintenance.py, consumables.py, service_records.py, vendors.py, vendor_quotes.py,
     paint_colors.py, home.py, export.py,
-    plans.py              # Plans list/detail/form + requirement/option/decision/attachment actions
+    plans.py              # Plans list/detail/form + requirement/option/decision/attachment/quote actions
     agent_requests.py     # Unlisted /agent-request page (no nav link)
   models.py                # SQLAlchemy ORM models
 ```

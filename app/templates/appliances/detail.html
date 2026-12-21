@@ -89,6 +89,10 @@
 {% endif %}
 {% if appliance.notes %}<p>{{ appliance.notes }}</p>{% endif %}
 
+{% with related_plans=appliance.plans, new_plan_args={'appliance_id': appliance.id} %}
+  {% include 'plans/_related.html' %}
+{% endwith %}
+
 <!-- Documents -->
 <section class="mb-5">
   <h2 class="h5">Documents</h2>

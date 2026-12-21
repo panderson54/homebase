@@ -1,7 +1,7 @@
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from app import document_service, project_service, vendor_quote_service
+from app import document_service, plan_service, project_service, vendor_quote_service
 from app.models import Appliance, ApplianceStatus, QuoteStatus, Zone
 from app.routes import main_bp
 from app.routes.helpers import (
@@ -25,7 +25,15 @@ def _quote_fields(form):
     except ValueError:
         raise QuoteValidationError('Enter the quote date as YYYY-MM-DD.') from None
     appliance, zone = parse_service_target(form.get('target'), current_user.household_id)
+    plan = {}
+    if 'plan_id' in form:
+        plan_id = form.get('plan_id', type=int)
+        found = plan_service.find_plan(current_user.household_id, plan_id) if plan_id else None
+        if plan_id and found is None:
+            raise QuoteValidationError('That plan is not in this household.')
+        plan = {'plan': found}
     return {
+        **plan,
         'quote_number': form.get('quote_number'),
         'description': form.get('description'),
         'amount': parse_decimal(form.get('amount')),
@@ -105,6 +113,7 @@ def vendor_quote_edit(vendor_id, quote_id):
     return render_template(
         'vendors/quote_edit.html', vendor=vendor, quote=quote, documents=documents,
         appliances=appliances, zones=zones, project_stages=project_service.STAGES,
+        plans=plan_service.list_plans(vendor.household_id),
     )
 
 

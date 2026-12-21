@@ -55,6 +55,17 @@
     {{ independent_checkbox(quote.is_independent_estimate) }}
   </div>
 
+  <div class="col-md-6">
+    <label class="form-label" for="plan_id">Plan</label>
+    <select class="form-select" id="plan_id" name="plan_id">
+      <option value="">Not part of a plan</option>
+      {% for plan in plans %}
+        <option value="{{ plan.id }}" {{ 'selected' if quote.plan_id == plan.id }}>{{ plan.title }}</option>
+      {% endfor %}
+    </select>
+    <div class="form-text">The proposed project this quote prices. Accepting it moves that plan to Ready.</div>
+  </div>
+
   <div class="col-12">
     <label class="form-label" for="description">Description</label>
     <input type="text" class="form-control" id="description" name="description" maxlength="300"

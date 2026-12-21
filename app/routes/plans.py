@@ -1,7 +1,7 @@
 from flask import flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from app import document_service, plan_serializer, plan_service
+from app import document_service, plan_serializer, plan_service, vendor_quote_service
 from app.models import Appliance, PaintColor, Room, Vendor, Zone
 from app.plan_data import (
     OPTION_STATUS_LABELS, PRIORITY_LABELS, REQUIREMENT_CATEGORY_LABELS, REQUIREMENT_IMPORTANCE_LABELS,
@@ -113,7 +113,13 @@ def plan_list():
 @login_required
 def plan_new():
     if request.method == 'GET':
-        form = {'status': 'idea', 'priority': 'medium', 'parent_id': request.args.get('parent_id', '')}
+        # "New plan" links from an appliance, zone or room page arrive with that item preselected.
+        prefilled_links = {
+            field: [request.args[entity_type + '_id']]
+            for entity_type, field in LINK_FIELDS.items() if request.args.get(entity_type + '_id', '').isdigit()
+        }
+        form = {'status': 'idea', 'priority': 'medium', 'parent_id': request.args.get('parent_id', ''),
+                **prefilled_links}
         return _render_form(None, form)
 
     plan = _attempt(
@@ -135,6 +141,8 @@ def plan_detail(plan_id):
         attachments=plan_service.attachments_of(plan),
         option_attachments={option.id: plan_service.attachments_of(option) for option in plan.options},
         markdown=plan_serializer.to_markdown(plan),
+        attachable_quotes=vendor_quote_service.household_quotes(plan.household_id, without_plan=True),
+        quote_stages={quote.id: plan_serializer.quote_stage(quote) for quote in plan.quotes},
         category_labels=REQUIREMENT_CATEGORY_LABELS, importance_labels=REQUIREMENT_IMPORTANCE_LABELS,
         option_status_labels=OPTION_STATUS_LABELS,
     )
@@ -225,6 +233,27 @@ def plan_option_delete(plan_id, option_id):
     plan = get_household_plan_or_404(plan_id)
     plan_service.delete_option(get_plan_item_or_404(plan.options, option_id))
     return _to_detail(plan, 'options')
+
+
+@main_bp.route('/plans/<int:plan_id>/quotes', methods=['POST'])
+@login_required
+def plan_quote_attach(plan_id):
+    plan = get_household_plan_or_404(plan_id)
+    quote_id = request.form.get('quote_id', type=int)
+    if quote_id is None:
+        flash('Choose a quote to attach.', 'danger')
+    else:
+        _attempt(plan_service.link, plan, 'quote', quote_id)
+    return _to_detail(plan, 'quotes')
+
+
+@main_bp.route('/plans/<int:plan_id>/quotes/<int:quote_id>/detach', methods=['POST'])
+@login_required
+def plan_quote_detach(plan_id, quote_id):
+    plan = get_household_plan_or_404(plan_id)
+    quote = get_plan_item_or_404(plan.quotes, quote_id)
+    plan_service.unlink(plan, 'quote', quote.id)
+    return _to_detail(plan, 'quotes')
 
 
 @main_bp.route('/plans/<int:plan_id>/decisions', methods=['POST'])

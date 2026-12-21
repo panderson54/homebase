@@ -360,7 +360,8 @@ Following the CLAUDE.md rules:
 
 ## Build order
 
-Each phase is one pull request that leaves the app working.
+Each phase is one pull request that leaves the app working. All four are
+built (branch `claude/optimistic-planck-a00ym1`).
 
 1. **Model + service.** Models, migration, `plan_service`, document
    caption and `save_bytes_and_link`, with tests. There's no UI yet.
