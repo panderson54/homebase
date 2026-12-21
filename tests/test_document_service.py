@@ -1,5 +1,6 @@
 import io
 
+import pytest
 from PIL import Image
 
 from app import document_service
@@ -219,3 +220,65 @@ class TestUnlinkAndMaybeDelete:
         with app.test_request_context():
             document_service.unlink_and_maybe_delete(999999, 'home', household.id)
         # no exception raised is the assertion here
+
+
+class TestCaptions:
+    def test_save_and_link_stores_trimmed_caption(self, db, household):
+        doc = document_service.save_and_link(household.id, 'home', household.id, 'other',
+                                             external_url='https://example.com', caption='  Door idea  ')
+        assert doc.caption == 'Door idea'
+
+    def test_over_long_caption_is_rejected(self, db, household):
+        with pytest.raises(ValueError, match='300 characters'):
+            document_service.save_and_link(household.id, 'home', household.id, 'other',
+                                           external_url='https://example.com', caption='x' * 301)
+        assert Document.query.count() == 0
+
+    def test_update_caption(self, db, household):
+        doc = document_service.save_and_link(household.id, 'home', household.id, 'other',
+                                             external_url='https://example.com')
+        document_service.update_caption(doc, 'Renamed')
+        assert doc.caption == 'Renamed'
+        document_service.update_caption(doc, '')
+        assert doc.caption is None
+
+
+class TestSaveBytesAndLink:
+    def _png(self):
+        buf = io.BytesIO()
+        Image.new('RGB', (4, 4), color='green').save(buf, format='PNG')
+        return buf.getvalue()
+
+    def test_saves_and_links_an_image(self, db, household):
+        doc = document_service.save_bytes_and_link(household.id, 'home', household.id, 'concept', 'door.png',
+                                                   self._png(), caption='Door')
+        assert doc.content_type == 'image/png'
+        assert doc.caption == 'Door'
+        assert document_service.get_documents_for('home', household.id) == [doc]
+
+    def test_saves_a_pdf(self, db, household):
+        doc = document_service.save_bytes_and_link(household.id, 'home', household.id, 'spec_sheet', 'spec.pdf',
+                                                   b'%PDF-1.7\n...')
+        assert doc.content_type == 'application/pdf'
+
+    @pytest.mark.parametrize('filename, data, message', [
+        ('door.png', b'', 'empty'),
+        ('door.exe', b'MZ...', 'files are allowed'),
+        ('door.png', b'not an image at all', 'not a readable image'),
+        ('spec.pdf', b'<html>', 'not a PDF'),
+    ])
+    def test_rejects_bad_files(self, db, household, filename, data, message):
+        with pytest.raises(ValueError, match=message):
+            document_service.save_bytes_and_link(household.id, 'home', household.id, 'other', filename, data)
+        assert Document.query.count() == 0
+
+    def test_rejects_truncated_image(self, db, household):
+        with pytest.raises(ValueError, match='not a readable image'):
+            document_service.save_bytes_and_link(household.id, 'home', household.id, 'other', 'door.png',
+                                                 self._png()[:40])
+
+    def test_rejects_oversize_file(self, db, household, monkeypatch):
+        monkeypatch.setattr(document_service, 'MAX_BYTES_UPLOAD', 10)
+        with pytest.raises(ValueError, match='larger than'):
+            document_service.save_bytes_and_link(household.id, 'home', household.id, 'other', 'door.png',
+                                                 self._png())

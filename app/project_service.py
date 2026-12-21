@@ -2,7 +2,7 @@
 Each stage is one date column on the quote; the current stage is the furthest one with a date."""
 from datetime import date
 
-from app import db
+from app import db, plan_service
 from app.models import QuoteStatus, Vendor, VendorQuote
 
 STAGES = (
@@ -43,6 +43,7 @@ def advance(quote, on=None):
     if stage is None:
         raise ProjectError('This project is already done.')
     setattr(quote, stage[2], on or date.today())
+    plan_service.sync_status_from_quote(quote)
     db.session.commit()
     return quote
 
@@ -52,6 +53,7 @@ def set_dates(quote, dates):
     _require_accepted(quote)
     for field in DATE_FIELDS:
         setattr(quote, field, dates.get(field))
+    plan_service.sync_status_from_quote(quote)
     db.session.commit()
     return quote
 

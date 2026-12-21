@@ -5,7 +5,7 @@ whichever vendor they came from. An unlinked quote has no competitors to
 decline, and an independent estimate (separate work) is never a rival."""
 from datetime import date
 
-from app import db, document_service
+from app import db, document_service, plan_service
 from app.models import QuoteStatus, Vendor, VendorQuote
 
 
@@ -54,6 +54,7 @@ def _on_accepted(quote):
     if quote.accepted_on is None:
         quote.accepted_on = date.today()
     _decline_competitors(quote)
+    plan_service.sync_status_from_quote(quote)
 
 
 def create(vendor, quote_number=None, description=None, amount=None, valid_until=None, status=None,
