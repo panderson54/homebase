@@ -1,0 +1,25 @@
+<div class="col-md-5">
+  <label class="form-label small mb-1">Requirement</label>
+  <input type="text" class="form-control form-control-sm" name="text" required maxlength="300" value="{{ text }}"
+         placeholder="e.g. 3 ball-bearing hinges">
+</div>
+<div class="col-auto">
+  <label class="form-label small mb-1">Category</label>
+  <select class="form-select form-select-sm" name="category">
+    {% for key, label in category_labels.items() %}
+      <option value="{{ key }}" {{ 'selected' if category == key }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div class="col-auto">
+  <label class="form-label small mb-1">Importance</label>
+  <select class="form-select form-select-sm" name="importance">
+    {% for key, label in importance_labels.items() %}
+      <option value="{{ key }}" {{ 'selected' if importance == key }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div class="col-md">
+  <label class="form-label small mb-1">Notes</label>
+  <input type="text" class="form-control form-control-sm" name="notes" value="{{ notes }}">
+</div>

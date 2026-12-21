@@ -1,5 +1,5 @@
 import io
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -322,3 +322,29 @@ class TestDeletePlan:
         assert db.session.get(Room, room.id) is not None
         assert PlanRequirement.query.count() == PlanOption.query.count() == PlanDecision.query.count() == 0
         assert db.session.get(Document, document.id) is None
+
+
+class TestUpdatedAt:
+    def test_child_changes_count_as_activity_but_failed_ones_do_not(self, db, plan):
+        stale = datetime(2020, 1, 1)
+        plan.updated_at = stale
+        db.session.commit()
+        with pytest.raises(ValueError):
+            plan_service.add_attachment_file(plan, 'door.png', b'not an image')
+        db.session.commit()
+        assert plan.updated_at == stale
+        plan_service.add_requirement(plan, 'Fiberglass')
+        assert plan.updated_at > stale
+
+
+class TestBulkLinkReplacement:
+    def test_replaces_given_types_only(self, db, plan, room, range_appliance):
+        plan_service.link(plan, 'room', room.id)
+        plan_service.update_plan(plan, links={'appliance': [range_appliance.id]})
+        assert plan.rooms == [room] and plan.appliances == [range_appliance]
+        plan_service.update_plan(plan, links={'room': []})
+        assert plan.rooms == []
+
+    def test_quotes_cannot_be_bulk_replaced(self, plan):
+        with pytest.raises(PlanError, match='replaced in bulk'):
+            plan_service.update_plan(plan, links={'quote': []})

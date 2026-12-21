@@ -1,0 +1,312 @@
+{% extends 'base.html' %}
+{% from 'plans/_macros.html' import status_badge, priority_badge, attachment_gallery, attachment_form %}
+{% block title %}{{ plan.title }} — Homebase{% endblock %}
+
+{% block content %}
+{% if plan.parent %}
+  <a href="{{ url_for('main.plan_detail', plan_id=plan.parent.id) }}" class="text-muted small d-inline-block mb-3">&larr; Part of {{ plan.parent.title }}</a>
+{% else %}
+  <a href="{{ url_for('main.plan_list') }}" class="text-muted small d-inline-block mb-3">&larr; Back to Plans</a>
+{% endif %}
+
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+  <div>
+    <h1 class="h3 mb-1">{{ plan.title }}</h1>
+    {% if plan.summary %}<div class="text-muted">{{ plan.summary }}</div>{% endif %}
+  </div>
+  <div class="d-flex flex-wrap gap-1">
+    <button type="button" class="btn btn-outline-secondary btn-sm" id="copyMarkdown"
+            title="Copy the whole plan as Markdown, to paste into an AI tool">Copy as Markdown</button>
+    <a href="{{ url_for('main.plan_edit', plan_id=plan.id) }}" class="btn btn-outline-secondary btn-sm">Edit</a>
+    <form method="post" action="{{ url_for('main.plan_delete', plan_id=plan.id) }}" class="d-inline"
+          data-confirm="Delete {{ plan.title }} with its requirements, options, decisions and attachments? Sub-plans, quotes and linked items are kept. This can't be undone.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+    </form>
+  </div>
+</div>
+<textarea id="planMarkdown" class="d-none" readonly>{{ markdown }}</textarea>
+
+<div class="d-flex flex-wrap gap-3 align-items-center small text-muted mb-4">
+  {{ status_badge(plan) }} {{ priority_badge(plan) }}
+  {% if plan.target_date %}<span>Target: <strong class="text-body">{{ plan.target_date | datefmt }}</strong></span>{% endif %}
+  {% if plan.budget is not none %}<span>Budget: <strong class="text-body">{{ plan.budget | currency }}</strong></span>{% endif %}
+  {% set accepted = plan.quotes | selectattr('status.value', 'equalto', 'accepted') | list %}
+  {% if accepted %}<span>Accepted quotes: <strong class="text-body">{{ accepted | map(attribute='amount') | reject('none') | sum | currency }}</strong></span>{% endif %}
+  <span>Updated {{ plan.updated_at | datefmt }}</span>
+</div>
+
+{% if plan.rooms or plan.zones or plan.appliances or plan.paint_colors or plan.vendors %}
+<section class="mb-4">
+  <h2 class="h5">Involves</h2>
+  <div class="row g-2">
+    {% for appliance in plan.appliances %}
+      <div class="col-md-6 col-lg-4">
+        <div class="card h-100"><div class="card-body py-2">
+          <div class="small text-muted">Appliance · {{ appliance.category_label }}</div>
+          <a href="{{ url_for('main.appliance_detail', appliance_id=appliance.id) }}" class="fw-medium">{{ appliance.name }}</a>
+          {% if appliance.make or appliance.model_number %}<div class="small">{{ appliance.make or '' }} {{ appliance.model_number or '' }}</div>{% endif %}
+          {% for label, value in appliance.specs %}<div class="small text-muted">{{ label }}: {{ value }}</div>{% endfor %}
+        </div></div>
+      </div>
+    {% endfor %}
+    {% for room in plan.rooms %}
+      <div class="col-md-6 col-lg-4"><div class="card h-100"><div class="card-body py-2">
+        <div class="small text-muted">Room{% if room.floor %} · {{ room.floor }}{% endif %}</div>
+        <a href="{{ url_for('main.home', tab='rooms') }}" class="fw-medium">{{ room.name }}</a>
+      </div></div></div>
+    {% endfor %}
+    {% for zone in plan.zones %}
+      <div class="col-md-6 col-lg-4"><div class="card h-100"><div class="card-body py-2">
+        <div class="small text-muted">Zone</div>
+        <a href="{{ url_for('main.zone_detail', zone_id=zone.id) }}" class="fw-medium">{{ zone.name }}</a>
+      </div></div></div>
+    {% endfor %}
+    {% for color in plan.paint_colors %}
+      <div class="col-md-6 col-lg-4"><div class="card h-100"><div class="card-body py-2 d-flex gap-2 align-items-center">
+        {% if color.hex_color %}<span class="color-swatch color-swatch-sm" style="background-color: {{ color.hex_color }};"></span>{% endif %}
+        <div>
+          <div class="small text-muted">Paint · {{ color.location }}</div>
+          <a href="{{ url_for('main.paint_color_detail', paint_color_id=color.id) }}" class="fw-medium">{{ color.color_name or color.color_code or color.manufacturer or 'Paint color' }}</a>
+        </div>
+      </div></div></div>
+    {% endfor %}
+    {% for vendor in plan.vendors %}
+      <div class="col-md-6 col-lg-4"><div class="card h-100"><div class="card-body py-2">
+        <div class="small text-muted">Vendor · {{ vendor.vendor_type_label }}</div>
+        <a href="{{ url_for('main.vendor_detail', vendor_id=vendor.id) }}" class="fw-medium">{{ vendor.name }}</a>
+      </div></div></div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="mb-4" id="overview">
+  <h2 class="h5">Overview</h2>
+  {% if plan.body %}
+    <div class="card"><div class="card-body plan-markdown">{{ plan.body | markdown }}</div></div>
+  {% else %}
+    <p class="text-muted">No overview yet. <a href="{{ url_for('main.plan_edit', plan_id=plan.id) }}">Add background, goals or research notes.</a></p>
+  {% endif %}
+</section>
+
+<section class="mb-4" id="requirements">
+  <h2 class="h5">Requirements</h2>
+  {% if plan.requirements %}
+    <ul class="list-group mb-2">
+      {% for req in plan.requirements %}
+        <li class="list-group-item">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <div>
+              <span class="badge {{ 'text-bg-primary' if req.importance.value == 'must' else 'text-bg-light border' }}">{{ req.importance_label }}</span>
+              <span class="badge text-bg-light border fw-normal">{{ req.category_label }}</span>
+              {{ req.text }}
+              {% if req.notes %}<div class="small text-muted mt-1">{{ req.notes }}</div>{% endif %}
+            </div>
+            <div class="d-flex gap-1 flex-shrink-0">
+              <button class="btn btn-link btn-sm p-0" type="button" data-bs-toggle="collapse" data-bs-target="#req-edit-{{ req.id }}">Edit</button>
+              <form method="post" action="{{ url_for('main.plan_requirement_delete', plan_id=plan.id, requirement_id=req.id) }}" data-confirm="Delete this requirement?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-link btn-sm text-danger p-0">Delete</button>
+              </form>
+            </div>
+          </div>
+          <form method="post" action="{{ url_for('main.plan_requirement_update', plan_id=plan.id, requirement_id=req.id) }}"
+                class="collapse row g-2 mt-1" id="req-edit-{{ req.id }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% with text=req.text, category=req.category.value, importance=req.importance.value, notes=req.notes or '' %}
+              {% include 'plans/_requirement_fields.html' %}
+            {% endwith %}
+            <div class="col-auto"><button type="submit" class="btn btn-sm btn-primary">Save</button></div>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted mb-2">No requirements yet: material, size, finish, features, anything the result must meet.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('main.plan_requirement_add', plan_id=plan.id) }}" class="row g-2 align-items-end">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% with text='', category='other', importance='must', notes='' %}
+      {% include 'plans/_requirement_fields.html' %}
+    {% endwith %}
+    <div class="col-auto"><button type="submit" class="btn btn-sm btn-outline-primary">Add requirement</button></div>
+  </form>
+</section>
+
+<section class="mb-4" id="options">
+  <h2 class="h5">Options</h2>
+  {% if plan.options %}
+    <div class="row g-3 mb-3">
+      {% for option in plan.options %}
+        <div class="col-lg-6" id="option-{{ option.id }}">
+          <div class="card h-100 option-{{ option.status.value }}">
+            <div class="card-body">
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                <h3 class="h6 mb-0">{{ option.name }}</h3>
+                <span class="badge {{ {'chosen': 'text-bg-success', 'rejected': 'text-bg-light border text-muted'}.get(option.status.value, 'text-bg-light border') }}">{{ option.status_label }}</span>
+              </div>
+              <div class="small mb-2 d-flex flex-wrap gap-3">
+                {% if option.price is not none %}<strong>{{ option.price | currency }}</strong>{% endif %}
+                {% if option.product_url %}<a href="{{ option.product_url }}" target="_blank" rel="noopener noreferrer">Product page</a>{% endif %}
+              </div>
+              {% if option.description %}<div class="plan-markdown small mb-2">{{ option.description | markdown }}</div>{% endif %}
+              {% if option.notes %}<div class="plan-markdown small text-muted mb-2">{{ option.notes | markdown }}</div>{% endif %}
+
+              {% macro option_doc_delete_url(doc) %}{{ url_for('main.plan_option_attachment_delete', plan_id=plan.id, option_id=option.id, document_id=doc.id) }}{% endmacro %}
+              {{ attachment_gallery(option_attachments[option.id], option_doc_delete_url) }}
+
+              <div class="d-flex flex-wrap gap-1 mt-2">
+                {% for status, label in [('chosen', 'Choose'), ('considering', 'Reconsider'), ('rejected', 'Reject')] if status != option.status.value %}
+                  <form method="post" action="{{ url_for('main.plan_option_status', plan_id=plan.id, option_id=option.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="status" value="{{ status }}">
+                    <button type="submit" class="btn btn-sm {{ 'btn-success' if status == 'chosen' else 'btn-outline-secondary' }}">{{ label }}</button>
+                  </form>
+                {% endfor %}
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#option-edit-{{ option.id }}">Edit</button>
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#option-attach-{{ option.id }}">Add image or link</button>
+                <form method="post" action="{{ url_for('main.plan_option_delete', plan_id=plan.id, option_id=option.id) }}" data-confirm="Delete {{ option.name }} and its attachments?">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                </form>
+              </div>
+
+              <div class="collapse mt-3" id="option-attach-{{ option.id }}">
+                {{ attachment_form(url_for('main.plan_option_attachment_add', plan_id=plan.id, option_id=option.id)) }}
+              </div>
+              <form method="post" action="{{ url_for('main.plan_option_update', plan_id=plan.id, option_id=option.id) }}"
+                    class="collapse row g-2 mt-3" id="option-edit-{{ option.id }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% with o=option %}{% include 'plans/_option_fields.html' %}{% endwith %}
+                <div class="col-12"><button type="submit" class="btn btn-sm btn-primary">Save</button></div>
+              </form>
+            </div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="text-muted mb-2">No options yet: the candidates you're comparing, like door styles or range models.</p>
+  {% endif %}
+  <details>
+    <summary class="btn btn-sm btn-outline-primary">Add option</summary>
+    <form method="post" action="{{ url_for('main.plan_option_add', plan_id=plan.id) }}" class="row g-2 mt-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% with o=none %}{% include 'plans/_option_fields.html' %}{% endwith %}
+      <div class="col-12"><button type="submit" class="btn btn-sm btn-primary">Add option</button></div>
+    </form>
+  </details>
+</section>
+
+{% if plan.quotes %}
+<section class="mb-4" id="quotes">
+  <h2 class="h5">Quotes</h2>
+  <ul class="list-group">
+    {% for quote in plan.quotes %}
+      <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+        <div>
+          <a href="{{ url_for('main.vendor_detail', vendor_id=quote.vendor_id) }}" class="fw-medium">{{ quote.vendor.name }}</a>
+          <span class="text-muted">{{ quote.description or quote.quote_number or '' }}</span>
+        </div>
+        <div class="text-nowrap small">
+          {% if quote.amount is not none %}<strong>{{ quote.amount | currency }}</strong>{% endif %}
+          <span class="badge text-bg-light border text-capitalize">{{ quote.status.value }}</span>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="mb-4" id="decisions">
+  <h2 class="h5">Decisions</h2>
+  {% if plan.decisions %}
+    <ul class="list-group mb-2">
+      {% for decision in plan.decisions %}
+        <li class="list-group-item">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <div>
+              <span class="text-muted small me-1">{{ decision.decided_on | datefmt }}</span>
+              <span class="fw-medium">{{ decision.summary }}</span>
+              {% if decision.option %}<a href="#option-{{ decision.option.id }}" class="badge text-bg-light border fw-normal">{{ decision.option.name }}</a>{% endif %}
+              {% if decision.rationale %}<div class="plan-markdown small mt-1">{{ decision.rationale | markdown }}</div>{% endif %}
+              <div class="small text-muted">{{ decision.decided_by }}</div>
+            </div>
+            <form method="post" action="{{ url_for('main.plan_decision_delete', plan_id=plan.id, decision_id=decision.id) }}" data-confirm="Delete this decision?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-link btn-sm text-danger p-0">Delete</button>
+            </form>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="text-muted mb-2">No decisions recorded yet.</p>
+  {% endif %}
+  <details>
+    <summary class="btn btn-sm btn-outline-primary">Record a decision</summary>
+    <form method="post" action="{{ url_for('main.plan_decision_add', plan_id=plan.id) }}" class="row g-2 mt-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-md-8">
+        <label class="form-label small mb-1">Decision</label>
+        <input type="text" class="form-control form-control-sm" name="summary" required maxlength="300" placeholder="e.g. Fiberglass over steel">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small mb-1">Date</label>
+        <input type="date" class="form-control form-control-sm" name="decided_on">
+      </div>
+      <div class="col-md-8">
+        <label class="form-label small mb-1">Why</label>
+        <textarea class="form-control form-control-sm" name="rationale" rows="2"></textarea>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label small mb-1">About option</label>
+        <select class="form-select form-select-sm" name="option_id">
+          <option value="">None</option>
+          {% for option in plan.options %}<option value="{{ option.id }}">{{ option.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12"><button type="submit" class="btn btn-sm btn-primary">Record decision</button></div>
+    </form>
+  </details>
+</section>
+
+<section class="mb-4" id="attachments">
+  <h2 class="h5">Images, files & links</h2>
+  {% macro plan_doc_delete_url(doc) %}{{ url_for('main.plan_attachment_delete', plan_id=plan.id, document_id=doc.id) }}{% endmacro %}
+  {% if attachments %}
+    {{ attachment_gallery(attachments, plan_doc_delete_url) }}
+  {% else %}
+    <p class="text-muted mb-2">Nothing attached yet: concept images, screenshots, inspiration, spec sheets.</p>
+  {% endif %}
+  {{ attachment_form(url_for('main.plan_attachment_add', plan_id=plan.id)) }}
+</section>
+
+<section class="mb-4" id="sub-plans">
+  <h2 class="h5">Sub-plans</h2>
+  {% if plan.children %}
+    <div class="list-group mb-2">
+      {% for child in plan.children %}
+        <a href="{{ url_for('main.plan_detail', plan_id=child.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+          <span>{{ child.title }}</span>
+          <span>{{ status_badge(child) }} {{ priority_badge(child) }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="text-muted mb-2">Split a big project into parts, each with its own options and decisions.</p>
+  {% endif %}
+  <a href="{{ url_for('main.plan_new', parent_id=plan.id) }}" class="btn btn-sm btn-outline-primary">+ Add sub-plan</a>
+</section>
+
+<script>
+  document.getElementById('copyMarkdown').addEventListener('click', function () {
+    var button = this;
+    navigator.clipboard.writeText(document.getElementById('planMarkdown').value).then(function () {
+      button.textContent = 'Copied!';
+      setTimeout(function () { button.textContent = 'Copy as Markdown'; }, 2000);
+    });
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,23 @@
+<div class="col-md-6">
+  <label class="form-label small mb-1">Name</label>
+  <input type="text" class="form-control form-control-sm" name="name" required maxlength="200"
+         value="{{ o.name if o else '' }}" placeholder="e.g. Therma-Tru Classic Craft, black">
+</div>
+<div class="col-md-2">
+  <label class="form-label small mb-1">Price</label>
+  <input type="text" inputmode="decimal" class="form-control form-control-sm" name="price"
+         value="{{ '%.2f' | format(o.price) if o and o.price is not none else '' }}">
+</div>
+<div class="col-md-4">
+  <label class="form-label small mb-1">Product link</label>
+  <input type="url" class="form-control form-control-sm" name="product_url" value="{{ o.product_url if o and o.product_url else '' }}"
+         placeholder="https://…">
+</div>
+<div class="col-md-6">
+  <label class="form-label small mb-1">Description (Markdown)</label>
+  <textarea class="form-control form-control-sm" name="description" rows="3">{{ o.description if o and o.description else '' }}</textarea>
+</div>
+<div class="col-md-6">
+  <label class="form-label small mb-1">Notes / pros &amp; cons (Markdown)</label>
+  <textarea class="form-control form-control-sm" name="notes" rows="3">{{ o.notes if o and o.notes else '' }}</textarea>
+</div>

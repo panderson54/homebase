@@ -42,6 +42,10 @@
                href="{{ url_for('main.home') }}">Home</a>
           </li>
           <li class="nav-item">
+            <a class="nav-link {% if request.endpoint and request.endpoint.startswith('main.plan_') %}active{% endif %}"
+               href="{{ url_for('main.plan_list') }}">Plans</a>
+          </li>
+          <li class="nav-item">
             <a class="nav-link {% if request.endpoint and request.endpoint.startswith('main.appliance') %}active{% endif %}"
                href="{{ url_for('main.appliance_list') }}">Appliances</a>
           </li>

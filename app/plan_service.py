@@ -4,7 +4,7 @@ is checked against the plan's household here rather than by each caller.
 
 Fields are passed through the same cleaners on create and update, and accept either
 Python values or the strings a form or an agent sends ('2027-03-01', '1500.00')."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
@@ -197,19 +197,34 @@ def create_plan(household_id, title, parent_id=None, links=None, **fields):
     return plan
 
 
-def update_plan(plan, parent_id=..., body_append=None, **fields):
+def update_plan(plan, parent_id=..., body_append=None, links=None, **fields):
     """Set only the fields given. parent_id=None detaches from the parent; body_append
-    adds a paragraph to the body without resending it. Raises PlanError on bad input."""
+    adds a paragraph to the body without resending it; links ({entity_type: [ids]}, not
+    quotes) replaces each given type's links. Raises PlanError on bad input, changing nothing."""
     if body_append and body_append.strip():
         current = fields.get('body', plan.body)
         fields['body'] = f'{current.rstrip()}\n\n{body_append.strip()}' if current else body_append
     if parent_id is not ...:
         parent = _valid_parent(plan, parent_id) if parent_id else None
+    replacements = {}
+    for entity_type, ids in (links or {}).items():
+        if entity_type not in LINKABLE:
+            raise PlanError(f'Only {", ".join(LINKABLE)} links can be replaced in bulk.')
+        replacements[entity_type] = [_resolve(plan.household_id, entity_type, entity_id) for entity_id in ids]
     _apply(plan, fields, PLAN_FIELDS)
     if parent_id is not ...:
         plan.parent = parent
+    for entity_type, targets in replacements.items():
+        setattr(plan, LINKABLE[entity_type][1], targets)
+    _touch(plan)
     db.session.commit()
     return plan
+
+
+def _touch(plan):
+    # updated_at's onupdate only fires when the plans row itself changes; a new
+    # requirement, option or attachment should still count as activity on the plan.
+    plan.updated_at = datetime.utcnow()
 
 
 def delete_plan(plan):
@@ -276,6 +291,7 @@ def link(plan, entity_type, entity_id):
     """Link a room, zone, appliance, paint color, vendor or quote to the plan (idempotent).
     A quote belongs to at most one plan. Raises PlanError for a bad type or foreign id."""
     _link(plan, entity_type, _resolve(plan.household_id, entity_type, entity_id))
+    _touch(plan)
     db.session.commit()
     return plan
 
@@ -290,6 +306,7 @@ def unlink(plan, entity_type, entity_id):
         linked = getattr(plan, LINKABLE[entity_type][1])
         if target in linked:
             linked.remove(target)
+    _touch(plan)
     db.session.commit()
     return plan
 
@@ -322,17 +339,20 @@ def add_requirement(plan, text, **fields):
     )
     _apply(requirement, {'text': text, **fields}, REQUIREMENT_FIELDS)
     plan.requirements.append(requirement)
+    _touch(plan)
     db.session.commit()
     return requirement
 
 
 def update_requirement(requirement, **fields):
     _apply(requirement, fields, REQUIREMENT_FIELDS)
+    _touch(requirement.plan)
     db.session.commit()
     return requirement
 
 
 def delete_requirement(requirement):
+    _touch(requirement.plan)
     db.session.delete(requirement)
     db.session.commit()
 
@@ -356,6 +376,7 @@ def add_option(plan, name, status=None, **fields):
     _apply(option, {'name': name, **fields}, OPTION_FIELDS)
     plan.options.append(option)
     _set_option_status(option, status)
+    _touch(plan)
     db.session.commit()
     return option
 
@@ -365,6 +386,7 @@ def update_option(option, status=None, **fields):
     _apply(option, fields, OPTION_FIELDS)
     if status:
         _set_option_status(option, status)
+    _touch(option.plan)
     db.session.commit()
     return option
 
@@ -378,6 +400,7 @@ def delete_option(option):
     _delete_documents('plan_option', option.id)
     for decision in option.decisions:
         decision.option = None
+    _touch(option.plan)
     db.session.delete(option)
     db.session.commit()
 
@@ -394,11 +417,13 @@ def add_decision(plan, summary, decided_by, option_id=None, **fields):
     decision.decided_on = decision.decided_on or date.today()
     plan.decisions.append(decision)
     decision.option = option
+    _touch(plan)
     db.session.commit()
     return decision
 
 
 def delete_decision(decision):
+    _touch(decision.plan)
     db.session.delete(decision)
     db.session.commit()
 
@@ -430,6 +455,15 @@ def _attachment_owner(target):
     return 'plan', target.id, target.household_id
 
 
+def _touch_and_commit(plan):
+    _touch(plan)
+    db.session.commit()
+
+
+def _owning_plan(target):
+    return target.plan if isinstance(target, PlanOption) else target
+
+
 _doc_type = _choice(DocumentType, 'Document type')
 _attachment_url = _url('Link')
 
@@ -440,18 +474,22 @@ def add_attachment_link(target, url, caption=None, doc_type=DocumentType.other):
     if url is None:
         raise PlanError('Link is required.')
     entity_type, entity_id, household_id = _attachment_owner(target)
-    return document_service.save_and_link(
+    document = document_service.save_and_link(
         household_id, entity_type, entity_id, _doc_type(doc_type).value, external_url=url, caption=caption,
     )
+    _touch_and_commit(_owning_plan(target))
+    return document
 
 
 def add_attachment_file(target, filename, data, caption=None, doc_type=DocumentType.concept):
     """Attach an image or PDF (raw bytes) to a plan or option. Raises ValueError for a bad file."""
     doc_type = _doc_type(doc_type)
     entity_type, entity_id, household_id = _attachment_owner(target)
-    return document_service.save_bytes_and_link(
+    document = document_service.save_bytes_and_link(
         household_id, entity_type, entity_id, doc_type.value, filename, data, caption=caption,
     )
+    _touch_and_commit(_owning_plan(target))
+    return document
 
 
 def attachments_of(target):
@@ -465,3 +503,4 @@ def remove_attachment(target, document_id):
         raise PlanError(f'Document {document_id} is not attached here.')
     entity_type, entity_id, _ = _attachment_owner(target)
     document_service.unlink_and_maybe_delete(document_id, entity_type, entity_id)
+    _touch_and_commit(_owning_plan(target))

@@ -13,3 +13,5 @@ a2wsgi>=1.10
 Pillow>=9.1
 anthropic>=0.40
 mcp>=2.0
+Markdown>=3.5
+nh3>=0.2.14

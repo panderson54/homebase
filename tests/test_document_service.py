@@ -282,3 +282,14 @@ class TestSaveBytesAndLink:
         with pytest.raises(ValueError, match='larger than'):
             document_service.save_bytes_and_link(household.id, 'home', household.id, 'other', 'door.png',
                                                  self._png())
+
+
+class TestFirstImagesForMany:
+    def test_earliest_uploaded_image_per_entity_ignoring_links_and_pdfs(self, db, household):
+        png = TestSaveBytesAndLink()._png()
+        document_service.save_and_link(household.id, 'plan', 1, 'other', external_url='https://example.com/x.png')
+        document_service.save_bytes_and_link(household.id, 'plan', 1, 'spec_sheet', 'spec.pdf', b'%PDF-1.7')
+        first = document_service.save_bytes_and_link(household.id, 'plan', 1, 'concept', 'a.png', png)
+        document_service.save_bytes_and_link(household.id, 'plan', 1, 'concept', 'b.png', png)
+        assert document_service.first_images_for_many('plan', [1, 2]) == {1: first}
+        assert document_service.first_images_for_many('plan', []) == {}

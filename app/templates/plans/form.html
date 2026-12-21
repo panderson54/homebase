@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Edit plan' if plan else 'New plan' }} — Homebase{% endblock %}
+
+{% macro multi_select(name, label, items, item_label, selected) %}
+  <div class="col-md-4">
+    <label class="form-label" for="{{ name }}">{{ label }}</label>
+    <select class="form-select" id="{{ name }}" name="{{ name }}" multiple size="{{ [[items | length, 3] | max, 6] | min }}"
+            {{ 'disabled' if not items }}>
+      {% for item in items %}
+        <option value="{{ item.id }}" {{ 'selected' if item.id | string in selected }}>{{ item_label(item) }}</option>
+      {% endfor %}
+    </select>
+    {% if not items %}<div class="form-text">None on file yet.</div>{% endif %}
+  </div>
+{% endmacro %}
+
+{% macro room_label(r) %}{{ r.name }}{% if r.floor %} ({{ r.floor }}){% endif %}{% endmacro %}
+{% macro name_label(item) %}{{ item.name }}{% endmacro %}
+{% macro paint_label(c) %}{{ c.location }}{% if c.color_name %} — {{ c.color_name }}{% endif %}{% endmacro %}
+
+{% block content %}
+{% if plan %}
+  <a href="{{ url_for('main.plan_detail', plan_id=plan.id) }}" class="text-muted small d-inline-block mb-3">&larr; Back to {{ plan.title }}</a>
+{% else %}
+  <a href="{{ url_for('main.plan_list') }}" class="text-muted small d-inline-block mb-3">&larr; Back to Plans</a>
+{% endif %}
+<h1 class="h3 mb-4">{{ 'Edit plan' if plan else 'New plan' }}</h1>
+
+<form method="post" class="row g-3">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <div class="col-md-8">
+    <label class="form-label" for="title">Title</label>
+    <input type="text" class="form-control" id="title" name="title" required maxlength="200"
+           value="{{ form.get('title', '') }}" placeholder="e.g. Replace the front door">
+  </div>
+  <div class="col-md-4">
+    <label class="form-label" for="parent_id">Part of</label>
+    <select class="form-select" id="parent_id" name="parent_id">
+      <option value="">Nothing (a top-level plan)</option>
+      {% for parent in parents %}
+        <option value="{{ parent.id }}" {{ 'selected' if form.get('parent_id') == parent.id | string }}>{{ parent.title }}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="col-12">
+    <label class="form-label" for="summary">Summary</label>
+    <input type="text" class="form-control" id="summary" name="summary" maxlength="300"
+           value="{{ form.get('summary', '') }}" placeholder="One line: what and why">
+  </div>
+
+  <div class="col-md-3">
+    <label class="form-label" for="status">Status</label>
+    <select class="form-select" id="status" name="status">
+      {% for key, label in status_labels.items() %}
+        <option value="{{ key }}" {{ 'selected' if form.get('status') == key }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-md-3">
+    <label class="form-label" for="priority">Priority</label>
+    <select class="form-select" id="priority" name="priority">
+      {% for key, label in priority_labels.items() %}
+        <option value="{{ key }}" {{ 'selected' if form.get('priority') == key }}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-md-3">
+    <label class="form-label" for="target_date">Target date</label>
+    <input type="date" class="form-control" id="target_date" name="target_date" value="{{ form.get('target_date', '') }}">
+  </div>
+  <div class="col-md-3">
+    <label class="form-label" for="budget">Budget</label>
+    <div class="input-group">
+      <span class="input-group-text">$</span>
+      <input type="text" inputmode="decimal" class="form-control" id="budget" name="budget" value="{{ form.get('budget', '') }}">
+    </div>
+  </div>
+
+  <div class="col-12"><h2 class="h6 mt-2 mb-0">Involves</h2><div class="form-text mt-0">Hold Ctrl (or ⌘) to pick several.</div></div>
+  {{ multi_select('room_ids', 'Rooms', rooms, room_label, form.get('room_ids', [])) }}
+  {{ multi_select('appliance_ids', 'Appliances', appliances, name_label, form.get('appliance_ids', [])) }}
+  {{ multi_select('zone_ids', 'Zones', zones, name_label, form.get('zone_ids', [])) }}
+  {{ multi_select('paint_color_ids', 'Paint colors', paint_colors, paint_label, form.get('paint_color_ids', [])) }}
+  {{ multi_select('vendor_ids', 'Vendors to consider', vendors, name_label, form.get('vendor_ids', [])) }}
+
+  <div class="col-12">
+    <label class="form-label" for="body">Overview</label>
+    <textarea class="form-control font-monospace" id="body" name="body" rows="12"
+              placeholder="Background, goals, research notes, open questions…">{{ form.get('body', '') }}</textarea>
+    <div class="form-text">Markdown: **bold**, - lists, ## headings, [links](https://…), tables. Requirements, options and decisions have their own sections on the plan page.</div>
+  </div>
+
+  <div class="col-12">
+    <button type="submit" class="btn btn-primary">{{ 'Save changes' if plan else 'Create plan' }}</button>
+    <a href="{{ url_for('main.plan_detail', plan_id=plan.id) if plan else url_for('main.plan_list') }}" class="btn btn-link">Cancel</a>
+  </div>
+</form>
+{% endblock %}

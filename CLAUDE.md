@@ -26,6 +26,8 @@ app/
                            #   requirements, options, decisions, quote→plan status sync;
                            #   validates every linked id against the plan's household
   plan_serializer.py       # Plan → dict (MCP) and → Markdown (export, "copy for AI")
+  markdown_render.py       # The `|markdown` Jinja filter: Markdown → allowlist-sanitized HTML.
+                           #   Use it for any user/agent-written Markdown; never `|safe`
   context_export_service.py  # Builds the Markdown context export
   feature_request_data.py  # Agent feature request choices, field specs, agent instructions
   feature_request_service.py  # Validate/create/update/review/render agent feature requests
@@ -45,6 +47,7 @@ app/
     auth.py, dashboard.py, appliances.py, documents.py,
     maintenance.py, consumables.py, service_records.py, vendors.py, vendor_quotes.py,
     paint_colors.py, home.py, export.py,
+    plans.py              # Plans list/detail/form + requirement/option/decision/attachment actions
     agent_requests.py     # Unlisted /agent-request page (no nav link)
   models.py                # SQLAlchemy ORM models
 ```

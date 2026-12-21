@@ -286,3 +286,26 @@ def image_preview(document, max_side=1568):
         buf = io.BytesIO()
         image.save(buf, format=image_format)
     return buf.getvalue(), image_format.lower()
+
+
+def first_images_for_many(entity_type, entity_ids):
+    """{entity_id: Document} of each entity's earliest uploaded image, in one query, for
+    list-page thumbnails. Ids with no uploaded image are absent."""
+    if not entity_ids:
+        return {}
+    rows = (
+        db.session.query(DocumentLink.entity_id, Document)
+        .join(Document, DocumentLink.document_id == Document.id)
+        .filter(
+            DocumentLink.entity_type == DocumentEntityType(entity_type),
+            DocumentLink.entity_id.in_(entity_ids),
+            Document.file_path.isnot(None),
+            Document.content_type.like('image/%'),
+        )
+        .order_by(Document.uploaded_at, Document.id)
+        .all()
+    )
+    images = {}
+    for entity_id, document in rows:
+        images.setdefault(entity_id, document)
+    return images
