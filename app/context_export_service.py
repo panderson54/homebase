@@ -9,8 +9,8 @@ feature. Only external links are listed, since the URL itself is information.
 """
 from datetime import datetime
 
-from app import document_service
-from app.models import ApplianceStatus
+from app import document_service, plan_serializer, plan_service
+from app.models import ApplianceStatus, PlanStatus
 
 
 def _document_lines(documents):
@@ -328,4 +328,23 @@ def build_context_markdown(household):
         for paint_color in paint_colors:
             lines.extend(_paint_color_section(paint_color))
 
+    lines.extend(_plans_section(household))
     return '\n'.join(lines)
+
+
+def _plans_section(household):
+    plans = plan_service.list_plans(household.id)
+    if not plans:
+        return []
+    closed_statuses = (PlanStatus.done, PlanStatus.shelved)
+    lines = ['## Plans (proposed projects)', '']
+    for plan in plans:
+        if plan.status not in closed_statuses:
+            lines += [plan_serializer.to_markdown(plan, heading_level=3), '']
+    closed = [plan for plan in plans if plan.status in closed_statuses]
+    if closed:
+        lines += ['### Done and shelved plans', '']
+        lines += [f'- {plan.title} ({plan.status_label})' + (f': {plan.summary}' if plan.summary else '')
+                  for plan in closed]
+        lines.append('')
+    return lines

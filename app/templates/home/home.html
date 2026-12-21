@@ -178,8 +178,12 @@
               {{ room.appliances|length }} appliance{{ 's' if room.appliances|length != 1 }},
               {{ room.paint_colors|length }} paint color{{ 's' if room.paint_colors|length != 1 }}
             </span>
+            {% if room.plans %}
+              <a href="{{ url_for('main.plan_list', room_id=room.id) }}" class="small ms-1">{{ room.plans|length }} plan{{ 's' if room.plans|length != 1 }}</a>
+            {% endif %}
           </div>
           <div class="d-flex gap-2">
+            <a href="{{ url_for('main.plan_new', room_id=room.id) }}" class="btn btn-sm btn-outline-secondary">+ Plan</a>
             <a href="{{ url_for('main.room_edit', room_id=room.id) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
             <form method="post" action="{{ url_for('main.room_delete', room_id=room.id) }}"
                   data-confirm="Remove {{ room.name }}? Appliances and paint colors assigned to it will become unassigned.">

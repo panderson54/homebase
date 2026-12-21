@@ -4,6 +4,7 @@ import re
 from flask import abort
 from flask_login import current_user
 
+from app import plan_service
 from app.models import Appliance, FeatureRequest, FrequencyUnit, PaintColor, Room, Vendor, VendorQuote, Zone
 
 _HEX_COLOR_RE = re.compile(r'^#[0-9A-Fa-f]{6}$')
@@ -98,6 +99,22 @@ def get_household_zone_or_404(zone_id):
     if zone is None:
         abort(404)
     return zone
+
+
+def get_household_plan_or_404(plan_id):
+    """Fetch a plan scoped to the current user's household, or 404."""
+    plan = plan_service.find_plan(current_user.household_id, plan_id)
+    if plan is None:
+        abort(404)
+    return plan
+
+
+def get_plan_item_or_404(items, item_id):
+    """Fetch one of a plan's own requirements/options/decisions (already household-scoped), or 404."""
+    item = next((item for item in items if item.id == item_id), None)
+    if item is None:
+        abort(404)
+    return item
 
 
 def get_household_feature_request_or_404(feature_request_id):

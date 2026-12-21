@@ -18,6 +18,8 @@ from dotenv import load_dotenv
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from app.markdown_render import render_markdown
+
 load_dotenv()
 
 db = SQLAlchemy()
@@ -191,6 +193,7 @@ def create_app():
     app.jinja_env.filters['datefmt'] = _datefmt
     app.jinja_env.filters['currency'] = _currency
     app.jinja_env.filters['phonefmt'] = _phonefmt
+    app.jinja_env.filters['markdown'] = render_markdown
 
     from app.models import User
 

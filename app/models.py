@@ -8,6 +8,10 @@ from app import db
 from app.category_templates_data import CATEGORY_LABELS
 from app.feature_request_data import AREA_LABELS, PRIORITY_LABELS, REQUEST_TYPE_LABELS, STATUS_LABELS
 from app.maintenance_calc import compute_next_due
+from app.plan_data import (
+    OPTION_STATUS_LABELS, PRIORITY_LABELS as PLAN_PRIORITY_LABELS, REQUIREMENT_CATEGORY_LABELS,
+    REQUIREMENT_IMPORTANCE_LABELS, STATUS_LABELS as PLAN_STATUS_LABELS,
+)
 from app.vendor_types_data import VENDOR_TYPE_LABELS
 
 
@@ -31,6 +35,8 @@ class DocumentType(str, enum.Enum):
     inspection_report = 'inspection_report'
     quote = 'quote'
     invoice = 'invoice'
+    concept = 'concept'
+    spec_sheet = 'spec_sheet'
     other = 'other'
 
 
@@ -44,6 +50,8 @@ class DocumentEntityType(str, enum.Enum):
     paint_color = 'paint_color'
     service_record = 'service_record'
     vendor_quote = 'vendor_quote'
+    plan = 'plan'
+    plan_option = 'plan_option'
 
 
 class TemplateKind(str, enum.Enum):
@@ -60,6 +68,41 @@ class QuoteStatus(str, enum.Enum):
     pending = 'pending'
     accepted = 'accepted'
     declined = 'declined'
+
+
+class PlanStatus(str, enum.Enum):
+    idea = 'idea'
+    scoping = 'scoping'
+    quoting = 'quoting'
+    ready = 'ready'
+    in_progress = 'in_progress'
+    done = 'done'
+    shelved = 'shelved'
+
+
+class PlanPriority(str, enum.Enum):
+    low = 'low'
+    medium = 'medium'
+    high = 'high'
+    urgent = 'urgent'
+
+
+class RequirementCategory(str, enum.Enum):
+    aesthetic = 'aesthetic'
+    technical = 'technical'
+    functional = 'functional'
+    other = 'other'
+
+
+class RequirementImportance(str, enum.Enum):
+    must = 'must'
+    nice = 'nice'
+
+
+class OptionStatus(str, enum.Enum):
+    considering = 'considering'
+    chosen = 'chosen'
+    rejected = 'rejected'
 
 
 class FeatureRequestStatus(str, enum.Enum):
@@ -90,6 +133,7 @@ class Household(db.Model):
     zones = db.relationship(
         'Zone', back_populates='household', cascade='all, delete-orphan', order_by='Zone.name',
     )
+    plans = db.relationship('Plan', back_populates='household', cascade='all, delete-orphan')
     feature_requests = db.relationship(
         'FeatureRequest', back_populates='household', cascade='all, delete-orphan',
     )
@@ -207,6 +251,7 @@ class Document(db.Model):
     external_url = db.Column(db.String(1000))
     original_filename = db.Column(db.String(255))
     content_type = db.Column(db.String(120))
+    caption = db.Column(db.String(300))
     uploaded_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
@@ -382,6 +427,7 @@ class VendorQuote(db.Model):
     is_independent_estimate = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     appliance_id = db.Column(db.Integer, db.ForeignKey('appliances.id'), index=True)
     zone_id = db.Column(db.Integer, db.ForeignKey('zones.id'), index=True)
+    plan_id = db.Column(db.Integer, db.ForeignKey('plans.id'), index=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     # Project lifecycle once accepted: one date per stage (see project_service).
     accepted_on = db.Column(db.Date)
@@ -393,6 +439,7 @@ class VendorQuote(db.Model):
     vendor = db.relationship('Vendor', back_populates='quotes')
     appliance = db.relationship('Appliance', back_populates='quotes')
     zone = db.relationship('Zone', back_populates='quotes')
+    plan = db.relationship('Plan', back_populates='quotes')
 
     __table_args__ = (
         db.CheckConstraint(
@@ -495,6 +542,152 @@ class Zone(db.Model):
     def pro_service_vendor(self):
         """The vendor whose linked quote was accepted for this zone's professional service."""
         return next((q.vendor for q in self.quotes if q.status == QuoteStatus.accepted), None)
+
+
+def _plan_link_table(name, column, target):
+    return db.Table(
+        name,
+        db.Column('plan_id', db.Integer, db.ForeignKey('plans.id', ondelete='CASCADE'), primary_key=True),
+        db.Column(column, db.Integer, db.ForeignKey(f'{target}.id', ondelete='CASCADE'), primary_key=True),
+    )
+
+
+# One link table per type rather than a generic (entity_type, entity_id) like
+# DocumentLink, so deleting a room or appliance drops its plan links for free.
+plan_rooms = _plan_link_table('plan_rooms', 'room_id', 'rooms')
+plan_zones = _plan_link_table('plan_zones', 'zone_id', 'zones')
+plan_appliances = _plan_link_table('plan_appliances', 'appliance_id', 'appliances')
+plan_paint_colors = _plan_link_table('plan_paint_colors', 'paint_color_id', 'paint_colors')
+plan_vendors = _plan_link_table('plan_vendors', 'vendor_id', 'vendors')
+
+
+class Plan(db.Model):
+    """A proposed change to the house (an idea being scoped, compared and decided)
+    and the central place for its requirements, candidate options, decisions and
+    attachments. Not the same as a "project": that is the execution lifecycle of
+    one accepted VendorQuote (see project_service), which a plan may lead to."""
+    __tablename__ = 'plans'
+
+    id = db.Column(db.Integer, primary_key=True)
+    household_id = db.Column(db.Integer, db.ForeignKey('households.id'), nullable=False, index=True)
+    parent_id = db.Column(db.Integer, db.ForeignKey('plans.id'), index=True)
+    title = db.Column(db.String(200), nullable=False)
+    summary = db.Column(db.String(300))
+    body = db.Column(db.Text)
+    status = db.Column(db.Enum(PlanStatus, native_enum=False), nullable=False, default=PlanStatus.idea)
+    priority = db.Column(db.Enum(PlanPriority, native_enum=False), nullable=False, default=PlanPriority.medium)
+    target_date = db.Column(db.Date)
+    budget = db.Column(db.Numeric(10, 2))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    household = db.relationship('Household', back_populates='plans')
+    parent = db.relationship('Plan', remote_side=[id], back_populates='children')
+    # No delete cascade: deleting a plan detaches its sub-plans rather than deleting them.
+    children = db.relationship('Plan', back_populates='parent', order_by='Plan.title')
+    requirements = db.relationship(
+        'PlanRequirement', back_populates='plan', cascade='all, delete-orphan',
+        order_by='(PlanRequirement.sort_order, PlanRequirement.id)',
+    )
+    options = db.relationship(
+        'PlanOption', back_populates='plan', cascade='all, delete-orphan',
+        order_by='(PlanOption.sort_order, PlanOption.id)',
+    )
+    decisions = db.relationship(
+        'PlanDecision', back_populates='plan', cascade='all, delete-orphan',
+        order_by='(PlanDecision.decided_on, PlanDecision.id)',
+    )
+    # No delete cascade: deleting a plan only detaches its quotes.
+    quotes = db.relationship('VendorQuote', back_populates='plan', order_by='VendorQuote.created_at.desc()')
+    rooms = db.relationship('Room', secondary=plan_rooms, backref=db.backref('plans', order_by='Plan.title'),
+                            order_by='Room.name')
+    zones = db.relationship('Zone', secondary=plan_zones, backref=db.backref('plans', order_by='Plan.title'),
+                            order_by='Zone.name')
+    appliances = db.relationship('Appliance', secondary=plan_appliances,
+                                 backref=db.backref('plans', order_by='Plan.title'), order_by='Appliance.name')
+    paint_colors = db.relationship('PaintColor', secondary=plan_paint_colors,
+                                   backref=db.backref('plans', order_by='Plan.title'), order_by='PaintColor.id')
+    vendors = db.relationship('Vendor', secondary=plan_vendors,
+                              backref=db.backref('plans', order_by='Plan.title'), order_by='Vendor.name')
+
+    @property
+    def status_label(self):
+        return PLAN_STATUS_LABELS[self.status.value]
+
+    @property
+    def priority_label(self):
+        return PLAN_PRIORITY_LABELS[self.priority.value]
+
+    @property
+    def chosen_option(self):
+        return next((o for o in self.options if o.status == OptionStatus.chosen), None)
+
+
+class PlanRequirement(db.Model):
+    __tablename__ = 'plan_requirements'
+
+    id = db.Column(db.Integer, primary_key=True)
+    plan_id = db.Column(db.Integer, db.ForeignKey('plans.id'), nullable=False, index=True)
+    text = db.Column(db.String(300), nullable=False)
+    category = db.Column(db.Enum(RequirementCategory, native_enum=False), nullable=False,
+                         default=RequirementCategory.other)
+    importance = db.Column(db.Enum(RequirementImportance, native_enum=False), nullable=False,
+                           default=RequirementImportance.must)
+    notes = db.Column(db.Text)
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
+
+    plan = db.relationship('Plan', back_populates='requirements')
+
+    @property
+    def category_label(self):
+        return REQUIREMENT_CATEGORY_LABELS[self.category.value]
+
+    @property
+    def importance_label(self):
+        return REQUIREMENT_IMPORTANCE_LABELS[self.importance.value]
+
+
+class PlanOption(db.Model):
+    """One candidate being compared within a plan (a door style, a range model).
+    Its images and links are Documents linked with entity_type plan_option."""
+    __tablename__ = 'plan_options'
+
+    id = db.Column(db.Integer, primary_key=True)
+    plan_id = db.Column(db.Integer, db.ForeignKey('plans.id'), nullable=False, index=True)
+    name = db.Column(db.String(200), nullable=False)
+    description = db.Column(db.Text)
+    price = db.Column(db.Numeric(10, 2))
+    product_url = db.Column(db.String(1000))
+    status = db.Column(db.Enum(OptionStatus, native_enum=False), nullable=False, default=OptionStatus.considering)
+    notes = db.Column(db.Text)
+    sort_order = db.Column(db.Integer, nullable=False, default=0)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    plan = db.relationship('Plan', back_populates='options')
+    # No delete cascade: deleting an option keeps the decisions that cited it.
+    decisions = db.relationship('PlanDecision', back_populates='option')
+
+    @property
+    def status_label(self):
+        return OPTION_STATUS_LABELS[self.status.value]
+
+
+class PlanDecision(db.Model):
+    """An entry in a plan's decision log: what was settled, when, why and by whom."""
+    __tablename__ = 'plan_decisions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    plan_id = db.Column(db.Integer, db.ForeignKey('plans.id'), nullable=False, index=True)
+    option_id = db.Column(db.Integer, db.ForeignKey('plan_options.id', ondelete='SET NULL'))
+    decided_on = db.Column(db.Date, nullable=False, default=date.today)
+    summary = db.Column(db.String(300), nullable=False)
+    rationale = db.Column(db.Text)
+    # Free text: the user's name from the web UI, or an agent's self-reported name over MCP.
+    decided_by = db.Column(db.String(120), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    plan = db.relationship('Plan', back_populates='decisions')
+    option = db.relationship('PlanOption', back_populates='decisions')
 
 
 class FeatureRequest(db.Model):

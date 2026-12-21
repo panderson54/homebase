@@ -19,8 +19,16 @@ app/
   vendor_service.py        # Resolves a vendor pick/quick-add for a service-record submission
   vendor_types_data.py     # Suggested vendor types for the select-with-"other" picker
   vendor_quote_service.py  # Vendor quote CRUD + linking a quote to its job (the Appliance/
-                           #   Zone pro service it prices); accepting one declines that job's others
+                           #   Zone pro service it prices); accepting one declines that job's others;
+                           #   also sets the quote's plan, so plan status sync sees the right plan
   project_service.py       # Accepted-quote lifecycle (Accepted → Deposit paid → Scheduled → In progress → Done)
+  plan_data.py             # Plan (proposed project) status/priority/requirement/option labels
+  plan_service.py          # Plans: CRUD, links (rooms/zones/appliances/paint/vendors/quotes),
+                           #   requirements, options, decisions, quote→plan status sync;
+                           #   validates every linked id against the plan's household
+  plan_serializer.py       # Plan → dict (MCP) and → Markdown (export, "copy for AI")
+  markdown_render.py       # The `|markdown` Jinja filter: Markdown → allowlist-sanitized HTML.
+                           #   Use it for any user/agent-written Markdown; never `|safe`
   context_export_service.py  # Builds the Markdown context export
   feature_request_data.py  # Agent feature request choices, field specs, agent instructions
   feature_request_service.py  # Validate/create/update/review/render agent feature requests
@@ -40,6 +48,7 @@ app/
     auth.py, dashboard.py, appliances.py, documents.py,
     maintenance.py, consumables.py, service_records.py, vendors.py, vendor_quotes.py,
     paint_colors.py, home.py, export.py,
+    plans.py              # Plans list/detail/form + requirement/option/decision/attachment/quote actions
     agent_requests.py     # Unlisted /agent-request page (no nav link)
   models.py                # SQLAlchemy ORM models
 ```
@@ -63,8 +72,10 @@ app/
 - Due-date math → `app/maintenance_calc.py` (`add_interval`, `compute_next_due`, `due_bucket`)
 - Creating/fetching/deleting a document (appliance- or home-attached) →
   `app/document_service.py` (`save_and_link`, `get_documents_for`,
-  `unlink_and_maybe_delete`) — never construct `Document`/`DocumentLink`
-  rows directly in a route
+  `unlink_and_maybe_delete`; `save_bytes_and_link` for bytes not from a web
+  form) — never construct `Document`/`DocumentLink` rows directly in a route
+- Creating or changing a plan, its links, requirements, options or decisions →
+  `app/plan_service.py` — never set those model fields directly
 
 **Dependency Direction**: Routes → Services → Models. Never import routes from
 services or models.
@@ -77,7 +88,8 @@ layer in this app. Vendors go through the equivalent
 `get_household_vendor_or_404()` (vendor quotes then via
 `get_vendor_quote_or_404(vendor, quote_id)`, or `get_household_quote_or_404()`
 when the route has no vendor in its URL), paint colors through
-`get_household_paint_color_or_404()`, feature requests through
+`get_household_paint_color_or_404()`, plans through `plan_service` (which checks every
+id it links against the plan's household), feature requests through
 `get_household_feature_request_or_404()`. A `Document` isn't owned by an appliance
 directly (see `DocumentLink` in `models.py`), and a `ServiceRecord` isn't
 always owned by an appliance either (a vendor visit can stand alone) — both

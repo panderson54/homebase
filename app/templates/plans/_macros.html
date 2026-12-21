@@ -1,0 +1,95 @@
+{% macro status_badge(plan) -%}
+  {%- set classes = {
+    'idea': 'text-bg-light border', 'scoping': 'text-bg-info', 'quoting': 'text-bg-warning',
+    'ready': 'text-bg-primary', 'in_progress': 'text-bg-success', 'done': 'text-bg-secondary',
+    'shelved': 'text-bg-light border text-muted',
+  } -%}
+  <span class="badge {{ classes[plan.status.value] }}">{{ plan.status_label }}</span>
+{%- endmacro %}
+
+{% macro priority_badge(plan) -%}
+  {%- set classes = {
+    'urgent': 'text-bg-danger', 'high': 'text-bg-warning', 'medium': 'text-bg-light border',
+    'low': 'text-bg-light border text-muted',
+  } -%}
+  <span class="badge {{ classes[plan.priority.value] }}">{{ plan.priority_label }}</span>
+{%- endmacro %}
+
+{# Images as a thumbnail grid, then files and links as a list. delete_url(doc) gives each one's remove action. #}
+{% macro attachment_gallery(documents, delete_url) %}
+  {% set images, others = [], [] %}
+  {% for doc in documents %}
+    {% set _ = (images if doc.file_path and (doc.content_type or '').startswith('image/') else others).append(doc) %}
+  {% endfor %}
+  {% if images %}
+    <div class="row g-2 mb-2">
+      {% for doc in images %}
+        <div class="col-6 col-md-4 col-lg-3">
+          <figure class="figure mb-0 w-100">
+            <a href="{{ url_for('main.document_file', document_id=doc.id) }}" target="_blank">
+              <img src="{{ url_for('main.document_file', document_id=doc.id) }}" class="plan-thumb rounded border"
+                   alt="{{ doc.caption or doc.original_filename }}" loading="lazy">
+            </a>
+            <figcaption class="figure-caption d-flex justify-content-between align-items-start gap-1 mt-1">
+              <span>{{ doc.caption or doc.original_filename }}</span>
+              <form method="post" action="{{ delete_url(doc) }}" data-confirm="Remove this image?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-link btn-sm text-danger p-0" title="Remove">&times;</button>
+              </form>
+            </figcaption>
+          </figure>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% if others %}
+    <ul class="list-group mb-2">
+      {% for doc in others %}
+        <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+          <div class="text-truncate">
+            <span class="badge text-bg-light border text-capitalize">{{ doc.doc_type.value.replace('_', ' ') }}</span>
+            {% if doc.file_path %}
+              <a href="{{ url_for('main.document_file', document_id=doc.id) }}" target="_blank">{{ doc.caption or doc.original_filename }}</a>
+            {% else %}
+              <a href="{{ doc.external_url }}" target="_blank" rel="noopener noreferrer">{{ doc.caption or doc.external_url }}</a>
+            {% endif %}
+          </div>
+          <form method="post" action="{{ delete_url(doc) }}" data-confirm="Remove this attachment?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+{% endmacro %}
+
+{% macro attachment_form(action, default_type='concept') %}
+  <form method="post" action="{{ action }}" enctype="multipart/form-data" class="row g-2 align-items-end">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-12 col-md-3">
+      <label class="form-label small mb-1">File (PDF/PNG/JPG/WEBP)</label>
+      <input type="file" class="form-control form-control-sm" name="file" accept=".pdf,.png,.jpg,.jpeg,.webp">
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small mb-1">or link</label>
+      <input type="url" class="form-control form-control-sm" name="external_url" placeholder="https://…">
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label small mb-1">Caption</label>
+      <input type="text" class="form-control form-control-sm" name="caption" maxlength="300">
+    </div>
+    <div class="col-auto">
+      <label class="form-label small mb-1">Type</label>
+      <select class="form-select form-select-sm" name="doc_type">
+        {% for value, label in [('concept', 'Concept'), ('photo', 'Photo'), ('spec_sheet', 'Spec sheet'),
+                                ('quote', 'Quote'), ('floor_plan', 'Floor plan'), ('other', 'Other')] %}
+          <option value="{{ value }}" {{ 'selected' if value == default_type }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-auto">
+      <button type="submit" class="btn btn-sm btn-outline-primary">Add</button>
+    </div>
+  </form>
+{% endmacro %}

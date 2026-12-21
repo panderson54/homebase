@@ -3,11 +3,13 @@ external link) can be attached to more than one entity — an appliance, the hom
 itself, and other kinds later — via DocumentLink; see app/models.py for why that's
 a generic (entity_type, entity_id) association rather than a per-relationship FK.
 """
+import io
 import os
 import uuid
 
 from flask import current_app
 from PIL import Image
+from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
 from app import db
@@ -16,6 +18,17 @@ from app.models import Document, DocumentEntityType, DocumentLink, DocumentType
 ALLOWED_IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
 ALLOWED_DOC_EXTENSIONS = {'pdf'}
 ALLOWED_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_DOC_EXTENSIONS
+# Below the app's 16 MB MAX_CONTENT_LENGTH, which caps web uploads but not bytes
+# arriving another way (an MCP tool call).
+MAX_BYTES_UPLOAD = 10 * 1024 * 1024
+MAX_CAPTION_LENGTH = 300
+
+
+def _clean_caption(caption):
+    caption = (caption or '').strip() or None
+    if caption is not None and len(caption) > MAX_CAPTION_LENGTH:
+        raise ValueError(f'Caption must be {MAX_CAPTION_LENGTH} characters or fewer.')
+    return caption
 
 
 def _extension(filename):
@@ -47,10 +60,13 @@ def _save_upload(file_storage, household_id):
     return os.path.join(str(household_id), stored_name), content_type
 
 
-def save_and_link(household_id, entity_type, entity_id, doc_type, file_storage=None, external_url=None):
+def save_and_link(household_id, entity_type, entity_id, doc_type, file_storage=None, external_url=None,
+                  caption=None):
     """Create a Document (from an upload or a link) and link it to one entity.
     Returns the Document, or None if the upload was rejected (bad extension) or
-    neither a file nor a link was given — callers flash an error in that case."""
+    neither a file nor a link was given — callers flash an error in that case.
+    Raises ValueError for an over-long caption."""
+    caption = _clean_caption(caption)
     if doc_type not in DocumentType.__members__:
         doc_type = DocumentType.other.value
 
@@ -64,12 +80,14 @@ def save_and_link(household_id, entity_type, entity_id, doc_type, file_storage=N
             file_path=file_path,
             original_filename=file_storage.filename,
             content_type=content_type,
+            caption=caption,
         )
     elif external_url:
         document = Document(
             household_id=household_id,
             doc_type=DocumentType(doc_type),
             external_url=external_url,
+            caption=caption,
         )
     else:
         return None
@@ -79,6 +97,44 @@ def save_and_link(household_id, entity_type, entity_id, doc_type, file_storage=N
     db.session.add(DocumentLink(
         document_id=document.id, entity_type=DocumentEntityType(entity_type), entity_id=entity_id
     ))
+    db.session.commit()
+    return document
+
+
+def save_bytes_and_link(household_id, entity_type, entity_id, doc_type, filename, data, caption=None):
+    """save_and_link for raw bytes (e.g. an image sent over MCP), with the same extension
+    allowlist and image re-encode. Raises ValueError for an empty, oversize, disallowed or
+    undecodable file."""
+    if not data:
+        raise ValueError('The file is empty.')
+    if len(data) > MAX_BYTES_UPLOAD:
+        raise ValueError(f'The file is larger than {MAX_BYTES_UPLOAD // (1024 * 1024)} MB.')
+    ext = _extension(filename or '')
+    if ext not in ALLOWED_EXTENSIONS:
+        raise ValueError(f'Only {", ".join(sorted(ALLOWED_EXTENSIONS))} files are allowed.')
+    if ext in ALLOWED_IMAGE_EXTENSIONS:
+        _verify_image(data)
+    elif not data.startswith(b'%PDF-'):
+        raise ValueError('The file is not a PDF.')
+    return save_and_link(
+        household_id, entity_type, entity_id, doc_type,
+        file_storage=FileStorage(stream=io.BytesIO(data), filename=filename), caption=caption,
+    )
+
+
+def _verify_image(data):
+    # Decode fully in memory first: a truncated or corrupt image would otherwise
+    # only fail midway through _save_upload's re-encode, as an unexplained OSError.
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        raise ValueError('The file is not a readable image.') from None
+
+
+def update_caption(document, caption):
+    """Raises ValueError for an over-long caption."""
+    document.caption = _clean_caption(caption)
     db.session.commit()
     return document
 
@@ -211,3 +267,45 @@ def unlink_and_maybe_delete(document_id, entity_type, entity_id):
             db.session.delete(document)
 
     db.session.commit()
+
+
+def find_household_document(household_id, document_id):
+    return Document.query.filter_by(id=document_id, household_id=household_id).first()
+
+
+def image_preview(document, max_side=1568):
+    """(bytes, format) of an uploaded image, shrunk to fit max_side, for showing to an AI
+    agent (larger images only cost it context). Raises ValueError for a link or a non-image."""
+    if not document.file_path:
+        raise ValueError(f'Document {document.id} is a link, not an uploaded file: {document.external_url}')
+    if not (document.content_type or '').startswith('image/'):
+        raise ValueError(f'Document {document.id} is not an image ({document.content_type}).')
+    with Image.open(os.path.join(current_app.config['UPLOAD_DIR'], document.file_path)) as image:
+        image_format = image.format or 'PNG'
+        image.thumbnail((max_side, max_side))
+        buf = io.BytesIO()
+        image.save(buf, format=image_format)
+    return buf.getvalue(), image_format.lower()
+
+
+def first_images_for_many(entity_type, entity_ids):
+    """{entity_id: Document} of each entity's earliest uploaded image, in one query, for
+    list-page thumbnails. Ids with no uploaded image are absent."""
+    if not entity_ids:
+        return {}
+    rows = (
+        db.session.query(DocumentLink.entity_id, Document)
+        .join(Document, DocumentLink.document_id == Document.id)
+        .filter(
+            DocumentLink.entity_type == DocumentEntityType(entity_type),
+            DocumentLink.entity_id.in_(entity_ids),
+            Document.file_path.isnot(None),
+            Document.content_type.like('image/%'),
+        )
+        .order_by(Document.uploaded_at, Document.id)
+        .all()
+    )
+    images = {}
+    for entity_id, document in rows:
+        images.setdefault(entity_id, document)
+    return images

@@ -694,3 +694,21 @@ a.text-muted:hover { color: #09090b !important; }
 [data-bs-theme="dark"] a.text-muted:hover { color: #fafafa !important; }
 
 [data-bs-theme="dark"] .color-swatch { border-color: #27272a; }
+
+/* ── Plans ─────────────────────────────────────────────────── */
+.plan-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--bs-light);
+}
+.plan-list-thumb {
+  width: 56px;
+  height: 42px;
+  object-fit: cover;
+}
+.plan-markdown > :last-child { margin-bottom: 0; }
+.plan-markdown table { margin-bottom: 1rem; }
+.plan-markdown th, .plan-markdown td { border: 1px solid var(--bs-border-color); padding: .25rem .5rem; }
+.option-chosen { border-color: var(--bs-success) !important; box-shadow: 0 0 0 1px var(--bs-success); }
+.option-rejected { opacity: .65; }
